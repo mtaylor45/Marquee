@@ -637,13 +637,9 @@ async fn media(
         return StatusCode::NOT_FOUND.into_response();
     };
     use tower::ServiceExt;
-    match tower_http::services::ServeFile::new(path)
-        .oneshot(req)
-        .await
-    {
-        Ok(r) => r.into_response(),
-        Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
-    }
+    // ServeFile's error type is Infallible: I/O problems come back as responses.
+    let Ok(r) = tower_http::services::ServeFile::new(path).oneshot(req).await;
+    r.into_response()
 }
 
 #[derive(Deserialize)]

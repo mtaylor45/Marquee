@@ -772,7 +772,6 @@ dependencies = [
  "serde",
  "serde_json",
  "thiserror",
- "tracing",
 ]
 
 [[package]]
@@ -831,8 +830,6 @@ dependencies = [
  "marquee-render",
  "serde",
  "serde_json",
- "tokio",
- "tracing",
 ]
 
 [[package]]
