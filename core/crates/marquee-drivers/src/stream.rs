@@ -9,7 +9,11 @@ use marquee_sched::OutputCommand;
 use crate::{proto, Driver, DriverError, Result};
 
 pub(crate) fn resolve(addr: &str, default_port: u16) -> Result<SocketAddr> {
-    let with_port = if addr.contains(':') { addr.to_string() } else { format!("{addr}:{default_port}") };
+    let with_port = if addr.contains(':') {
+        addr.to_string()
+    } else {
+        format!("{addr}:{default_port}")
+    };
     with_port
         .to_socket_addrs()?
         .next()
@@ -28,7 +32,11 @@ pub(crate) fn cells_of(d: &Device, cmd: &OutputCommand) -> Vec<Rgb> {
 /// Apply the device's colour order (`RGB`, `GRB`, `BRG`…) when flattening.
 pub(crate) fn flatten(cells: &[Rgb], order: &str) -> Vec<u8> {
     let mut out = Vec::with_capacity(cells.len() * 3);
-    let ord: Vec<char> = if order.len() == 3 { order.to_ascii_uppercase().chars().collect() } else { vec!['R', 'G', 'B'] };
+    let ord: Vec<char> = if order.len() == 3 {
+        order.to_ascii_uppercase().chars().collect()
+    } else {
+        vec!['R', 'G', 'B']
+    };
     for c in cells {
         for ch in &ord {
             out.push(match ch {
@@ -58,7 +66,10 @@ pub struct DdpDriver {
 
 impl DdpDriver {
     pub fn new() -> Result<Self> {
-        Ok(Self { sock: UdpSocket::bind("0.0.0.0:0")?, seq: HashMap::new() })
+        Ok(Self {
+            sock: UdpSocket::bind("0.0.0.0:0")?,
+            seq: HashMap::new(),
+        })
     }
 }
 
@@ -83,7 +94,9 @@ pub struct WledDriver {
 
 impl WledDriver {
     pub fn new() -> Result<Self> {
-        Ok(Self { sock: UdpSocket::bind("0.0.0.0:0")? })
+        Ok(Self {
+            sock: UdpSocket::bind("0.0.0.0:0")?,
+        })
     }
 }
 
@@ -115,7 +128,11 @@ impl SacnDriver {
         let pid = std::process::id().to_le_bytes();
         cid[..4].copy_from_slice(&pid);
         cid[4..12].copy_from_slice(b"MARQUEE!");
-        Ok(Self { sock: UdpSocket::bind("0.0.0.0:0")?, cid, seq: HashMap::new() })
+        Ok(Self {
+            sock: UdpSocket::bind("0.0.0.0:0")?,
+            cid,
+            seq: HashMap::new(),
+        })
     }
 }
 
@@ -124,7 +141,11 @@ impl Driver for SacnDriver {
         "sacn"
     }
     fn apply(&mut self, d: &Device, cmd: &OutputCommand) -> Result<()> {
-        let first = d.config.get("universe").and_then(|v| v.as_u64()).unwrap_or(1) as u16;
+        let first = d
+            .config
+            .get("universe")
+            .and_then(|v| v.as_u64())
+            .unwrap_or(1) as u16;
         let data = flatten(&cells_of(d, cmd), &order_of(d));
         for (i, slots) in data.chunks(510).enumerate() {
             let u = first + i as u16;

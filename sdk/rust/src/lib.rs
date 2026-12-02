@@ -29,9 +29,18 @@ pub struct Rgb {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum Command {
-    Frame { cells: Vec<Rgb> },
-    Keyframe { cells: Vec<Rgb>, transition_ms: u32 },
-    Cue { level: u8, preset: Option<u32>, color: Rgb },
+    Frame {
+        cells: Vec<Rgb>,
+    },
+    Keyframe {
+        cells: Vec<Rgb>,
+        transition_ms: u32,
+    },
+    Cue {
+        level: u8,
+        preset: Option<u32>,
+        color: Rgb,
+    },
     Blackout,
 }
 
@@ -84,7 +93,11 @@ pub fn handle<P: Plugin>(p: &mut P, line: &str) -> Option<String> {
         "describe" => Ok(p.describe()),
         "apply" => {
             match serde_json::from_value::<Command>(params["command"].clone()) {
-                Ok(c) => p.apply(params["device_id"].as_str().unwrap_or(""), params["address"].as_str().unwrap_or(""), c),
+                Ok(c) => p.apply(
+                    params["device_id"].as_str().unwrap_or(""),
+                    params["address"].as_str().unwrap_or(""),
+                    c,
+                ),
                 Err(e) => eprintln!("bad apply: {e}"),
             }
             Ok(Value::Null)
@@ -101,10 +114,13 @@ pub fn handle<P: Plugin>(p: &mut P, line: &str) -> Option<String> {
         other => Err(format!("method not found: {other}")),
     };
     let id = id?;
-    Some(match res {
-        Ok(v) => json!({"jsonrpc": "2.0", "id": id, "result": v}),
-        Err(e) => json!({"jsonrpc": "2.0", "id": id, "error": {"code": -32000, "message": e}}),
-    }.to_string())
+    Some(
+        match res {
+            Ok(v) => json!({"jsonrpc": "2.0", "id": id, "result": v}),
+            Err(e) => json!({"jsonrpc": "2.0", "id": id, "error": {"code": -32000, "message": e}}),
+        }
+        .to_string(),
+    )
 }
 
 /// Serve forever on stdin/stdout.
@@ -142,7 +158,18 @@ mod tests {
         let r = handle(&mut t, r#"{"jsonrpc":"2.0","id":1,"method":"describe"}"#).unwrap();
         assert!(r.contains("\"name\":\"t\""));
         assert!(handle(&mut t, r#"{"jsonrpc":"2.0","method":"apply","params":{"device_id":"d","command":{"kind":"cue","level":50,"preset":2,"color":{"r":1,"g":2,"b":3}}}}"#).is_none());
-        assert_eq!(t.0[0], Command::Cue { level: 50, preset: Some(2), color: Rgb { r: 1, g: 2, b: 3 } });
-        assert!(handle(&mut t, r#"{"jsonrpc":"2.0","id":2,"method":"nope"}"#).unwrap().contains("-32000"));
+        assert_eq!(
+            t.0[0],
+            Command::Cue {
+                level: 50,
+                preset: Some(2),
+                color: Rgb { r: 1, g: 2, b: 3 }
+            }
+        );
+        assert!(
+            handle(&mut t, r#"{"jsonrpc":"2.0","id":2,"method":"nope"}"#)
+                .unwrap()
+                .contains("-32000")
+        );
     }
 }

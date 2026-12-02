@@ -16,14 +16,26 @@ use marquee_sched::{Executor, OutputCommand, Sink, TimelineClock};
 pub type SinkFactory = Arc<dyn Fn(&[Device]) -> Box<dyn Sink> + Send + Sync>;
 
 pub enum Cmd {
-    Play { name: String, show: RenderedShow, devices: Vec<Device>, from_ms: f64, audio_latency_ms: f64, bridge_rates: std::collections::HashMap<String, f64> },
+    Play {
+        name: String,
+        show: RenderedShow,
+        devices: Vec<Device>,
+        from_ms: f64,
+        audio_latency_ms: f64,
+        bridge_rates: std::collections::HashMap<String, f64>,
+    },
     Stop,
     Seek(f64),
     /// External position report (Music Assistant elapsed time), in ms.
     Position(f64),
     Blackout,
     /// Send one command immediately (calibration step, test pattern).
-    Direct { devices: Vec<Device>, device: String, cmd: OutputCommand, reply: Sender<Result<f64, String>> },
+    Direct {
+        devices: Vec<Device>,
+        device: String,
+        cmd: OutputCommand,
+        reply: Sender<Result<f64, String>>,
+    },
 }
 
 #[derive(Debug, Clone, Default, Serialize)]
@@ -66,10 +78,16 @@ impl Sink for Tap<'_> {
 impl Engine {
     pub fn start(factory: SinkFactory) -> Self {
         let (tx, rx) = channel();
-        let status = Arc::new(Mutex::new(Status { state: "idle".into(), ..Default::default() }));
+        let status = Arc::new(Mutex::new(Status {
+            state: "idle".into(),
+            ..Default::default()
+        }));
         let epoch = Instant::now();
         let st = status.clone();
-        thread::Builder::new().name("marquee-output".into()).spawn(move || run(rx, st, factory, epoch)).expect("spawn output thread");
+        thread::Builder::new()
+            .name("marquee-output".into())
+            .spawn(move || run(rx, st, factory, epoch))
+            .expect("spawn output thread");
         Self { tx, status, epoch }
     }
 
@@ -109,28 +127,51 @@ fn run(rx: Receiver<Cmd>, status: Arc<Mutex<Status>>, factory: SinkFactory, epoc
             }
         };
         match rx.recv_timeout(wait) {
-            Ok(Cmd::Play { name, show, devices, from_ms, audio_latency_ms, bridge_rates }) => {
+            Ok(Cmd::Play {
+                name,
+                show,
+                devices,
+                from_ms,
+                audio_latency_ms,
+                bridge_rates,
+            }) => {
                 if let Some(mut p) = playing.take() {
                     p.ex.blackout(p.sink.as_mut());
                 }
                 let mut ex = Executor::new(&devices, &show.programs, &bridge_rates);
                 ex.set_logging(false);
                 let mut clock = TimelineClock::new();
-                clock.start(Instant::now(), Duration::from_secs_f64(audio_latency_ms.max(0.0) / 1000.0), from_ms);
+                clock.start(
+                    Instant::now(),
+                    Duration::from_secs_f64(audio_latency_ms.max(0.0) / 1000.0),
+                    from_ms,
+                );
                 // Devices with large latency need sends *before* timeline 0;
                 // anything already late is collapsed by latest-wins.
                 ex.seek(from_ms - 5_000.0);
                 let duration_ms = show.frame_count as f64 * show.frame_ms as f64;
-                playing = Some(Playing { name, ex, sink: factory(&devices), clock, duration_ms });
+                playing = Some(Playing {
+                    name,
+                    ex,
+                    sink: factory(&devices),
+                    clock,
+                    duration_ms,
+                });
             }
             Ok(Cmd::Stop) => {
                 if let Some(mut p) = playing.take() {
-                    p.ex.blackout(&mut Tap { inner: p.sink.as_mut(), live: &mut live });
+                    p.ex.blackout(&mut Tap {
+                        inner: p.sink.as_mut(),
+                        live: &mut live,
+                    });
                 }
             }
             Ok(Cmd::Blackout) => {
                 if let Some(mut p) = playing.take() {
-                    p.ex.blackout(&mut Tap { inner: p.sink.as_mut(), live: &mut live });
+                    p.ex.blackout(&mut Tap {
+                        inner: p.sink.as_mut(),
+                        live: &mut live,
+                    });
                 }
                 for v in live.values_mut() {
                     *v = vec![Rgb::BLACK];
@@ -151,7 +192,12 @@ fn run(rx: Receiver<Cmd>, status: Arc<Mutex<Status>>, factory: SinkFactory, epoc
                     }
                 }
             }
-            Ok(Cmd::Direct { devices, device, cmd, reply }) => {
+            Ok(Cmd::Direct {
+                devices,
+                device,
+                cmd,
+                reply,
+            }) => {
                 let mut sink = factory(&devices);
                 let r = sink.send(&device, &cmd);
                 let t = epoch.elapsed().as_secs_f64() * 1000.0;
@@ -163,7 +209,13 @@ fn run(rx: Receiver<Cmd>, status: Arc<Mutex<Status>>, factory: SinkFactory, epoc
         let mut st = status.lock().unwrap();
         if let Some(p) = playing.as_mut() {
             let pos = p.clock.position_ms();
-            let n = p.ex.tick(pos, &mut Tap { inner: p.sink.as_mut(), live: &mut live });
+            let n = p.ex.tick(
+                pos,
+                &mut Tap {
+                    inner: p.sink.as_mut(),
+                    live: &mut live,
+                },
+            );
             sent_total += n as u64;
             st.state = "playing".into();
             st.sequence = Some(p.name.clone());

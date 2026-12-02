@@ -20,7 +20,10 @@ pub struct GoveeDriver {
 
 impl GoveeDriver {
     pub fn new() -> Result<Self> {
-        Ok(Self { sock: UdpSocket::bind("0.0.0.0:0")?, razer_on: HashSet::new() })
+        Ok(Self {
+            sock: UdpSocket::bind("0.0.0.0:0")?,
+            razer_on: HashSet::new(),
+        })
     }
 
     fn send(&self, d: &Device, v: &serde_json::Value) -> Result<()> {
@@ -30,7 +33,10 @@ impl GoveeDriver {
     }
 
     fn mode(d: &Device) -> &str {
-        d.config.get("mode").and_then(|v| v.as_str()).unwrap_or("colorwc")
+        d.config
+            .get("mode")
+            .and_then(|v| v.as_str())
+            .unwrap_or("colorwc")
     }
 }
 
@@ -55,7 +61,11 @@ impl Driver for GoveeDriver {
                 if !self.razer_on.contains(&d.id) {
                     self.open(d)?;
                 }
-                let gradient = d.config.get("gradient").and_then(|v| v.as_bool()).unwrap_or(false);
+                let gradient = d
+                    .config
+                    .get("gradient")
+                    .and_then(|v| v.as_bool())
+                    .unwrap_or(false);
                 self.send(d, &g::razer_frame(&cells, gradient))
             }
             "ptreal" => {

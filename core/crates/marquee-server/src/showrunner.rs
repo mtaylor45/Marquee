@@ -18,10 +18,22 @@ pub async fn run(project: Project, engine: Engine) {
     let mut tick = tokio::time::interval(Duration::from_secs(5));
     loop {
         tick.tick().await;
-        let (Ok(st), Ok(scheds), Ok(playlists)) = (project.settings(), project.schedules(), project.playlists()) else { continue };
+        let (Ok(st), Ok(scheds), Ok(playlists)) =
+            (project.settings(), project.schedules(), project.playlists())
+        else {
+            continue;
+        };
         let now = Local::now();
-        let offset = if st.use_local_tz { now.offset().fix().local_minus_utc() / 60 } else { st.utc_offset_min };
-        let site = Site { lat: st.latitude, lon: st.longitude, utc_offset_min: offset };
+        let offset = if st.use_local_tz {
+            now.offset().fix().local_minus_utc() / 60
+        } else {
+            st.utc_offset_min
+        };
+        let site = Site {
+            lat: st.latitude,
+            lon: st.longitude,
+            utc_offset_min: offset,
+        };
         let active = current(&scheds, now.naive_local(), site);
         match active {
             None => {
@@ -35,7 +47,9 @@ pub async fn run(project: Project, engine: Engine) {
                 if engine.snapshot().state != "idle" {
                     continue;
                 }
-                let Some(pl) = playlists.iter().find(|p| p.id == s.playlist) else { continue };
+                let Some(pl) = playlists.iter().find(|p| p.id == s.playlist) else {
+                    continue;
+                };
                 if pl.items.is_empty() {
                     continue;
                 }
@@ -49,9 +63,15 @@ pub async fn run(project: Project, engine: Engine) {
                     cursor.1 = 0;
                 }
                 if let PlaylistItem::Sequence { name } = &pl.items[cursor.1] {
-                    let r = PlayReq { sequence: name.clone(), from_ms: 0.0, player: None };
+                    let r = PlayReq {
+                        sequence: name.clone(),
+                        from_ms: 0.0,
+                        player: None,
+                    };
                     let (p, e) = (project.clone(), engine.clone());
-                    if let Ok(Err(err)) = tokio::task::spawn_blocking(move || start_sequence(&p, &e, &r)).await {
+                    if let Ok(Err(err)) =
+                        tokio::task::spawn_blocking(move || start_sequence(&p, &e, &r)).await
+                    {
                         tracing::warn!(%err, "scheduled sequence failed");
                     }
                 }

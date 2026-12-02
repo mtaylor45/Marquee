@@ -28,7 +28,11 @@ fn text(v: Value) -> Value {
 }
 
 fn call_tool(p: &Project, name: &str, a: &Value) -> anyhow::Result<Value> {
-    let seq_name = || a.get("sequence").and_then(|s| s.as_str()).ok_or_else(|| anyhow::anyhow!("sequence required"));
+    let seq_name = || {
+        a.get("sequence")
+            .and_then(|s| s.as_str())
+            .ok_or_else(|| anyhow::anyhow!("sequence required"))
+    };
     Ok(match name {
         "get_layout" => {
             let l = p.layout()?;
@@ -43,16 +47,33 @@ fn call_tool(p: &Project, name: &str, a: &Value) -> anyhow::Result<Value> {
         "list_sequences" => json!(p.sequence_names()?),
         "get_analysis" => {
             let s = p.sequence(seq_name()?)?;
-            let analysis = s.audio_hash.as_ref().map(|h| p.root.join("analysis").join(h).join("analysis.json")).filter(|f| f.exists()).and_then(|f| std::fs::read_to_string(f).ok()).and_then(|t| serde_json::from_str::<Value>(&t).ok());
+            let analysis = s
+                .audio_hash
+                .as_ref()
+                .map(|h| p.root.join("analysis").join(h).join("analysis.json"))
+                .filter(|f| f.exists())
+                .and_then(|f| std::fs::read_to_string(f).ok())
+                .and_then(|t| serde_json::from_str::<Value>(&t).ok());
             json!({"duration_ms": s.duration_ms, "timing_tracks": s.timing_tracks, "analysis": analysis})
         }
         "add_effects" => {
             let name = seq_name()?;
             let mut s = p.sequence(name)?;
-            let layer_name = a.get("layer").and_then(|l| l.as_str()).unwrap_or("AI (mcp)").to_string();
+            let layer_name = a
+                .get("layer")
+                .and_then(|l| l.as_str())
+                .unwrap_or("AI (mcp)")
+                .to_string();
             let mut new: Vec<EffectInstance> = Vec::new();
             let base = s.effects().count();
-            for (i, e) in a.get("effects").and_then(|e| e.as_array()).cloned().unwrap_or_default().into_iter().enumerate() {
+            for (i, e) in a
+                .get("effects")
+                .and_then(|e| e.as_array())
+                .cloned()
+                .unwrap_or_default()
+                .into_iter()
+                .enumerate()
+            {
                 let mut v = e;
                 if v.get("id").is_none() {
                     v["id"] = json!(format!("mcp-{}", base + i + 1));
@@ -60,15 +81,30 @@ fn call_tool(p: &Project, name: &str, a: &Value) -> anyhow::Result<Value> {
                 let mut fx: EffectInstance = serde_json::from_value(v)?;
                 fx.locked = false;
                 fx.generated_by = Some("mcp".into());
-                if s.effects().any(|k| k.locked && k.target == fx.target && fx.start_ms < k.end_ms && k.start_ms < fx.end_ms) {
-                    anyhow::bail!("effect {} overlaps a locked (human-edited) effect on {}", fx.id, fx.target);
+                if s.effects().any(|k| {
+                    k.locked
+                        && k.target == fx.target
+                        && fx.start_ms < k.end_ms
+                        && k.start_ms < fx.end_ms
+                }) {
+                    anyhow::bail!(
+                        "effect {} overlaps a locked (human-edited) effect on {}",
+                        fx.id,
+                        fx.target
+                    );
                 }
                 new.push(fx);
             }
             let n = new.len();
             match s.layers.iter_mut().find(|l| l.name == layer_name) {
                 Some(l) => l.effects.extend(new),
-                None => s.layers.push(Layer { name: layer_name, blend: Default::default(), opacity: 1.0, effects: new, generated: true }),
+                None => s.layers.push(Layer {
+                    name: layer_name,
+                    blend: Default::default(),
+                    opacity: 1.0,
+                    effects: new,
+                    generated: true,
+                }),
             }
             p.save_sequence(name, &s)?;
             json!({"added": n})
@@ -83,7 +119,11 @@ fn call_tool(p: &Project, name: &str, a: &Value) -> anyhow::Result<Value> {
             let s = p.sequence(seq_name()?)?;
             let w = a.get("window_ms").and_then(|v| v.as_u64()).unwrap_or(1000) as u32;
             let st = a.get("start_ms").and_then(|v| v.as_u64()).unwrap_or(0) as u32;
-            let en = a.get("end_ms").and_then(|v| v.as_u64()).map(|v| v as u32).unwrap_or(s.duration_ms);
+            let en = a
+                .get("end_ms")
+                .and_then(|v| v.as_u64())
+                .map(|v| v as u32)
+                .unwrap_or(s.duration_ms);
             serde_json::to_value(frame_stats(&p.layout()?, &s, w, st, en))?
         }
         other => anyhow::bail!("unknown tool {other}"),
@@ -108,7 +148,9 @@ pub fn handle(p: &Project, req: &Value) -> Option<Value> {
             let args = params.get("arguments").cloned().unwrap_or(json!({}));
             match call_tool(p, name, &args) {
                 Ok(v) => Ok(text(v)),
-                Err(e) => Ok(json!({"content": [{"type": "text", "text": e.to_string()}], "isError": true})),
+                Err(e) => Ok(
+                    json!({"content": [{"type": "text", "text": e.to_string()}], "isError": true}),
+                ),
             }
         }
         m if m.starts_with("notifications/") => return None,
@@ -117,6 +159,8 @@ pub fn handle(p: &Project, req: &Value) -> Option<Value> {
     id.as_ref()?;
     Some(match result {
         Ok(r) => json!({"jsonrpc": "2.0", "id": id, "result": r}),
-        Err((code, msg)) => json!({"jsonrpc": "2.0", "id": id, "error": {"code": code, "message": msg}}),
+        Err((code, msg)) => {
+            json!({"jsonrpc": "2.0", "id": id, "error": {"code": code, "message": msg}})
+        }
     })
 }

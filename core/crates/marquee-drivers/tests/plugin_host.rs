@@ -21,20 +21,50 @@ serve(Echo())
 
 #[test]
 fn python_plugin_roundtrip() {
-    if std::process::Command::new("python3").arg("--version").output().is_err() {
+    if std::process::Command::new("python3")
+        .arg("--version")
+        .output()
+        .is_err()
+    {
         eprintln!("python3 not available; skipping");
         return;
     }
     let sdk = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../sdk/python");
-    let mut p = PluginProcess::spawn("echo", "env", &[&format!("PYTHONPATH={sdk}"), "python3", "-c", PLUGIN]).unwrap();
+    let mut p = PluginProcess::spawn(
+        "echo",
+        "env",
+        &[&format!("PYTHONPATH={sdk}"), "python3", "-c", PLUGIN],
+    )
+    .unwrap();
     let d = serde_json::json!({});
     let desc = p.call("describe", d, Duration::from_secs(10)).unwrap();
     assert_eq!(desc["name"], "echo");
-    let dev = Device { id: "porch".into(), name: "p".into(), driver: "plugin:echo".into(), address: "x".into(), capabilities: vec![Capability::Dimmer], tier: Tier::T4, timing: TimingProfile::default(), model: None, enabled: true, config: serde_json::Value::Null };
+    let dev = Device {
+        id: "porch".into(),
+        name: "p".into(),
+        driver: "plugin:echo".into(),
+        address: "x".into(),
+        capabilities: vec![Capability::Dimmer],
+        tier: Tier::T4,
+        timing: TimingProfile::default(),
+        model: None,
+        enabled: true,
+        config: serde_json::Value::Null,
+    };
     p.open(&dev).unwrap();
-    p.apply(&dev, &OutputCommand::Cue { level: 40, preset: None, color: Rgb::WHITE }).unwrap();
+    p.apply(
+        &dev,
+        &OutputCommand::Cue {
+            level: 40,
+            preset: None,
+            color: Rgb::WHITE,
+        },
+    )
+    .unwrap();
     let ev = p.events.recv_timeout(Duration::from_secs(5)).unwrap();
     assert_eq!(ev["params"]["type"], "sent");
     assert_eq!(ev["params"]["device_id"], "porch");
-    assert!(p.call("pair", serde_json::json!({}), Duration::from_secs(5)).is_err());
+    assert!(p
+        .call("pair", serde_json::json!({}), Duration::from_secs(5))
+        .is_err());
 }

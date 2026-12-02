@@ -11,13 +11,30 @@ pub enum Capability {
     Onoff,
     Dimmer,
     Rgb,
-    Cct { min_k: u32, max_k: u32 },
-    Segments { n: u32 },
-    Pixels { n: u32, order: String },
-    Dmx { channels: u32, fixture_ref: Option<String> },
-    Presets { n: u32 },
-    Relay { n: u32 },
-    AudioSink { protocol: String },
+    Cct {
+        min_k: u32,
+        max_k: u32,
+    },
+    Segments {
+        n: u32,
+    },
+    Pixels {
+        n: u32,
+        order: String,
+    },
+    Dmx {
+        channels: u32,
+        fixture_ref: Option<String>,
+    },
+    Presets {
+        n: u32,
+    },
+    Relay {
+        n: u32,
+    },
+    AudioSink {
+        protocol: String,
+    },
 }
 
 /// A physical (or bridged) output device.
@@ -60,7 +77,12 @@ impl Device {
     }
 
     pub fn is_color(&self) -> bool {
-        self.has(|c| matches!(c, Capability::Rgb | Capability::Pixels { .. } | Capability::Segments { .. }))
+        self.has(|c| {
+            matches!(
+                c,
+                Capability::Rgb | Capability::Pixels { .. } | Capability::Segments { .. }
+            )
+        })
     }
 
     pub fn preset_count(&self) -> Option<u32> {

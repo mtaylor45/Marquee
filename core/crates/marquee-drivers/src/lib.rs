@@ -53,7 +53,9 @@ pub fn mean(cells: &[Rgb]) -> Rgb {
         return Rgb::BLACK;
     }
     let n = cells.len() as u32;
-    let (r, g, b) = cells.iter().fold((0u32, 0u32, 0u32), |a, c| (a.0 + c.r as u32, a.1 + c.g as u32, a.2 + c.b as u32));
+    let (r, g, b) = cells.iter().fold((0u32, 0u32, 0u32), |a, c| {
+        (a.0 + c.r as u32, a.1 + c.g as u32, a.2 + c.b as u32)
+    });
     Rgb::new((r / n) as u8, (g / n) as u8, (b / n) as u8)
 }
 
@@ -65,7 +67,10 @@ pub struct DriverHost {
 
 impl DriverHost {
     pub fn new(devices: &[Device]) -> Self {
-        Self { devices: devices.iter().map(|d| (d.id.clone(), d.clone())).collect(), drivers: HashMap::new() }
+        Self {
+            devices: devices.iter().map(|d| (d.id.clone(), d.clone())).collect(),
+            drivers: HashMap::new(),
+        }
     }
 
     pub fn register(&mut self, key: &str, driver: Box<dyn Driver>) {
@@ -79,7 +84,10 @@ impl DriverHost {
         self.register("sacn", Box::new(stream::SacnDriver::new()?));
         self.register("govee", Box::new(govee::GoveeDriver::new()?));
         self.register("lifx", Box::new(lifx::LifxDriver::new()?));
-        self.register("hue-entertainment", Box::new(hue::HueEntertainmentDriver::new()));
+        self.register(
+            "hue-entertainment",
+            Box::new(hue::HueEntertainmentDriver::new()),
+        );
         Ok(self)
     }
 
@@ -106,8 +114,14 @@ impl DriverHost {
 
 impl Sink for DriverHost {
     fn send(&mut self, device: &str, cmd: &OutputCommand) -> std::result::Result<(), String> {
-        let d = self.devices.get(device).ok_or_else(|| format!("unknown device {device}"))?;
-        let dr = self.drivers.get_mut(&d.driver).ok_or_else(|| format!("no driver {}", d.driver))?;
+        let d = self
+            .devices
+            .get(device)
+            .ok_or_else(|| format!("unknown device {device}"))?;
+        let dr = self
+            .drivers
+            .get_mut(&d.driver)
+            .ok_or_else(|| format!("no driver {}", d.driver))?;
         dr.apply(d, cmd).map_err(|e| e.to_string())
     }
 }

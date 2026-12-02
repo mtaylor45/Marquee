@@ -40,11 +40,15 @@ pub struct ValueCurve {
 
 impl ValueCurve {
     pub fn constant(y: f32) -> Self {
-        Self { points: vec![CurvePoint { x: 0.0, y }, CurvePoint { x: 1.0, y }] }
+        Self {
+            points: vec![CurvePoint { x: 0.0, y }, CurvePoint { x: 1.0, y }],
+        }
     }
 
     pub fn ramp(a: f32, b: f32) -> Self {
-        Self { points: vec![CurvePoint { x: 0.0, y: a }, CurvePoint { x: 1.0, y: b }] }
+        Self {
+            points: vec![CurvePoint { x: 0.0, y: a }, CurvePoint { x: 1.0, y: b }],
+        }
     }
 
     /// Sample at x in 0..=1.
@@ -244,19 +248,31 @@ impl Sequence {
 
     pub fn validate(&self) -> Result<()> {
         if self.frame_ms == 0 || self.frame_ms > 1000 {
-            return Err(ModelError::Invalid { what: "frame_ms", why: format!("{} not in 1..=1000", self.frame_ms) });
+            return Err(ModelError::Invalid {
+                what: "frame_ms",
+                why: format!("{} not in 1..=1000", self.frame_ms),
+            });
         }
         if self.version > MQSEQ_VERSION {
-            return Err(ModelError::Invalid { what: "version", why: format!("{} is newer than supported {}", self.version, MQSEQ_VERSION) });
+            return Err(ModelError::Invalid {
+                what: "version",
+                why: format!("{} is newer than supported {}", self.version, MQSEQ_VERSION),
+            });
         }
         let mut ids = std::collections::HashSet::new();
         for l in &self.layers {
             for e in &l.effects {
                 if e.end_ms <= e.start_ms {
-                    return Err(ModelError::Invalid { what: "effect", why: format!("{} has end <= start", e.id) });
+                    return Err(ModelError::Invalid {
+                        what: "effect",
+                        why: format!("{} has end <= start", e.id),
+                    });
                 }
                 if !ids.insert(e.id.as_str()) {
-                    return Err(ModelError::Invalid { what: "effect", why: format!("duplicate id {}", e.id) });
+                    return Err(ModelError::Invalid {
+                        what: "effect",
+                        why: format!("duplicate id {}", e.id),
+                    });
                 }
             }
         }
@@ -299,13 +315,21 @@ impl Sequence {
             l.generated = true;
             // Drop generated effects that overlap a locked one on the same target.
             l.effects.retain(|e| {
-                !locked.iter().any(|(_, k)| k.target == e.target && e.start_ms < k.end_ms && k.start_ms < e.end_ms)
+                !locked.iter().any(|(_, k)| {
+                    k.target == e.target && e.start_ms < k.end_ms && k.start_ms < e.end_ms
+                })
             });
         }
         for (layer_name, e) in locked {
             match new_layers.iter_mut().find(|l| l.name == layer_name) {
                 Some(l) => l.effects.push(e),
-                None => new_layers.push(Layer { name: layer_name, blend: BlendMode::Normal, opacity: 1.0, effects: vec![e], generated: true }),
+                None => new_layers.push(Layer {
+                    name: layer_name,
+                    blend: BlendMode::Normal,
+                    opacity: 1.0,
+                    effects: vec![e],
+                    generated: true,
+                }),
             }
         }
         for l in new_layers.iter_mut() {
@@ -320,12 +344,28 @@ mod tests {
     use super::*;
 
     fn fx(id: &str, target: &str, s: u32, e: u32) -> EffectInstance {
-        EffectInstance { id: id.into(), kind: "on".into(), target: target.into(), start_ms: s, end_ms: e, params: Default::default(), palette: Default::default(), locked: false, generated_by: Some("t".into()) }
+        EffectInstance {
+            id: id.into(),
+            kind: "on".into(),
+            target: target.into(),
+            start_ms: s,
+            end_ms: e,
+            params: Default::default(),
+            palette: Default::default(),
+            locked: false,
+            generated_by: Some("t".into()),
+        }
     }
 
     #[test]
     fn curve_sampling() {
-        let c = ValueCurve { points: vec![CurvePoint { x: 0.0, y: 0.0 }, CurvePoint { x: 0.5, y: 10.0 }, CurvePoint { x: 1.0, y: 0.0 }] };
+        let c = ValueCurve {
+            points: vec![
+                CurvePoint { x: 0.0, y: 0.0 },
+                CurvePoint { x: 0.5, y: 10.0 },
+                CurvePoint { x: 1.0, y: 0.0 },
+            ],
+        };
         assert_eq!(c.sample(0.25), 5.0);
         assert_eq!(c.sample(0.5), 10.0);
         assert_eq!(c.sample(2.0), 0.0);
@@ -334,7 +374,13 @@ mod tests {
     #[test]
     fn json_roundtrip_and_validate() {
         let mut s = Sequence::new("t", 1000, 25);
-        s.layers.push(Layer { name: "L".into(), blend: BlendMode::Normal, opacity: 1.0, effects: vec![fx("a", "roof", 0, 500)], generated: false });
+        s.layers.push(Layer {
+            name: "L".into(),
+            blend: BlendMode::Normal,
+            opacity: 1.0,
+            effects: vec![fx("a", "roof", 0, 500)],
+            generated: false,
+        });
         let j = s.to_json().unwrap();
         assert_eq!(Sequence::from_json(&j).unwrap(), s);
         assert_eq!(s.frame_count(), 40);
@@ -345,12 +391,30 @@ mod tests {
     #[test]
     fn merge_keeps_locked_and_human() {
         let mut s = Sequence::new("t", 10_000, 25);
-        s.layers.push(Layer { name: "human".into(), blend: BlendMode::Normal, opacity: 1.0, effects: vec![fx("h1", "roof", 0, 1000)], generated: false });
+        s.layers.push(Layer {
+            name: "human".into(),
+            blend: BlendMode::Normal,
+            opacity: 1.0,
+            effects: vec![fx("h1", "roof", 0, 1000)],
+            generated: false,
+        });
         let mut locked = fx("g1", "roof", 2000, 3000);
         locked.locked = true;
-        s.layers.push(Layer { name: "AI".into(), blend: BlendMode::Normal, opacity: 1.0, effects: vec![locked, fx("g2", "roof", 4000, 5000)], generated: true });
+        s.layers.push(Layer {
+            name: "AI".into(),
+            blend: BlendMode::Normal,
+            opacity: 1.0,
+            effects: vec![locked, fx("g2", "roof", 4000, 5000)],
+            generated: true,
+        });
 
-        let regen = vec![Layer { name: "AI".into(), blend: BlendMode::Normal, opacity: 1.0, effects: vec![fx("n1", "roof", 2500, 3500), fx("n2", "roof", 6000, 7000)], generated: true }];
+        let regen = vec![Layer {
+            name: "AI".into(),
+            blend: BlendMode::Normal,
+            opacity: 1.0,
+            effects: vec![fx("n1", "roof", 2500, 3500), fx("n2", "roof", 6000, 7000)],
+            generated: true,
+        }];
         s.merge_generated(regen);
         let ids: Vec<_> = s.effects().map(|e| e.id.as_str()).collect();
         assert!(ids.contains(&"h1"));

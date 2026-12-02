@@ -35,7 +35,12 @@ pub struct PluginProcess {
 impl PluginProcess {
     /// Spawn `cmd args…`. `name` is leaked once per plugin type to satisfy `Driver::name`.
     pub fn spawn(name: &str, cmd: &str, args: &[&str]) -> Result<Self> {
-        let mut child = Command::new(cmd).args(args).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::inherit()).spawn()?;
+        let mut child = Command::new(cmd)
+            .args(args)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::inherit())
+            .spawn()?;
         let stdin = child.stdin.take().unwrap();
         let stdout = child.stdout.take().unwrap();
         let pending: Pending = Default::default();
@@ -43,7 +48,9 @@ impl PluginProcess {
         let p = pending.clone();
         thread::spawn(move || {
             for line in BufReader::new(stdout).lines().map_while(|l| l.ok()) {
-                let Ok(v) = serde_json::from_str::<Value>(&line) else { continue };
+                let Ok(v) = serde_json::from_str::<Value>(&line) else {
+                    continue;
+                };
                 match v.get("id").and_then(|i| i.as_u64()) {
                     Some(id) => {
                         if let Some(tx) = p.lock().unwrap().remove(&id) {
@@ -56,7 +63,14 @@ impl PluginProcess {
                 }
             }
         });
-        Ok(Self { name: Box::leak(name.to_string().into_boxed_str()), child, stdin, next_id: 1, pending, events: ev_rx })
+        Ok(Self {
+            name: Box::leak(name.to_string().into_boxed_str()),
+            child,
+            stdin,
+            next_id: 1,
+            pending,
+            events: ev_rx,
+        })
     }
 
     fn write(&mut self, v: &Value) -> Result<()> {
@@ -104,13 +118,18 @@ impl Driver for PluginProcess {
         self.name
     }
     fn open(&mut self, d: &Device) -> Result<()> {
-        self.call("open", json!({"device": d}), Duration::from_secs(10)).map(|_| ())
+        self.call("open", json!({"device": d}), Duration::from_secs(10))
+            .map(|_| ())
     }
     fn apply(&mut self, d: &Device, cmd: &OutputCommand) -> Result<()> {
-        self.notify("apply", json!({"device_id": d.id, "address": d.address, "command": cmd}))
+        self.notify(
+            "apply",
+            json!({"device_id": d.id, "address": d.address, "command": cmd}),
+        )
     }
     fn close(&mut self, d: &Device) -> Result<()> {
-        self.call("close", json!({"device": d}), Duration::from_secs(10)).map(|_| ())
+        self.call("close", json!({"device": d}), Duration::from_secs(10))
+            .map(|_| ())
     }
 }
 
@@ -124,12 +143,21 @@ impl Driver for SharedPlugin {
         self.0.lock().map(|p| p.name).unwrap_or("plugin")
     }
     fn open(&mut self, d: &Device) -> Result<()> {
-        self.0.lock().map_err(|e| DriverError::Protocol(e.to_string()))?.open(d)
+        self.0
+            .lock()
+            .map_err(|e| DriverError::Protocol(e.to_string()))?
+            .open(d)
     }
     fn apply(&mut self, d: &Device, cmd: &OutputCommand) -> Result<()> {
-        self.0.lock().map_err(|e| DriverError::Protocol(e.to_string()))?.apply(d, cmd)
+        self.0
+            .lock()
+            .map_err(|e| DriverError::Protocol(e.to_string()))?
+            .apply(d, cmd)
     }
     fn close(&mut self, d: &Device) -> Result<()> {
-        self.0.lock().map_err(|e| DriverError::Protocol(e.to_string()))?.close(d)
+        self.0
+            .lock()
+            .map_err(|e| DriverError::Protocol(e.to_string()))?
+            .close(d)
     }
 }

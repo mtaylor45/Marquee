@@ -61,8 +61,16 @@ impl Fixture {
     pub fn line(id: &str, name: &str, n: u32, a: Point3, b: Point3, device: &str) -> Self {
         let nodes = (0..n)
             .map(|i| {
-                let t = if n <= 1 { 0.0 } else { i as f32 / (n - 1) as f32 };
-                Point3 { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t, z: a.z + (b.z - a.z) * t }
+                let t = if n <= 1 {
+                    0.0
+                } else {
+                    i as f32 / (n - 1) as f32
+                };
+                Point3 {
+                    x: a.x + (b.x - a.x) * t,
+                    y: a.y + (b.y - a.y) * t,
+                    z: a.z + (b.z - a.z) * t,
+                }
             })
             .collect();
         Self {
@@ -70,7 +78,13 @@ impl Fixture {
             name: name.into(),
             kind: FixtureType::Line,
             nodes,
-            map: vec![NodeMap { device: device.into(), node_start: 0, cell_start: 0, count: n, reverse: false }],
+            map: vec![NodeMap {
+                device: device.into(),
+                node_start: 0,
+                cell_start: 0,
+                count: n,
+                reverse: false,
+            }],
             tier: None,
         }
     }
@@ -81,7 +95,13 @@ impl Fixture {
             name: name.into(),
             kind: FixtureType::Single,
             nodes: vec![at],
-            map: vec![NodeMap { device: device.into(), node_start: 0, cell_start: 0, count: 1, reverse: false }],
+            map: vec![NodeMap {
+                device: device.into(),
+                node_start: 0,
+                cell_start: 0,
+                count: 1,
+                reverse: false,
+            }],
             tier: None,
         }
     }
@@ -153,10 +173,23 @@ mod tests {
     fn group_resolution() {
         let p = Point3::default();
         let l = Layout {
-            fixtures: vec![Fixture::single("a", "A", p, "d1"), Fixture::single("b", "B", p, "d2")],
+            fixtures: vec![
+                Fixture::single("a", "A", p, "d1"),
+                Fixture::single("b", "B", p, "d2"),
+            ],
             groups: vec![
-                Group { id: "g1".into(), name: "G1".into(), members: vec!["a".into()], buffer_style: BufferStyle::PerModel },
-                Group { id: "all".into(), name: "All".into(), members: vec!["g1".into(), "b".into(), "a".into()], buffer_style: BufferStyle::AsOneCanvas },
+                Group {
+                    id: "g1".into(),
+                    name: "G1".into(),
+                    members: vec!["a".into()],
+                    buffer_style: BufferStyle::PerModel,
+                },
+                Group {
+                    id: "all".into(),
+                    name: "All".into(),
+                    members: vec!["g1".into(), "b".into(), "a".into()],
+                    buffer_style: BufferStyle::AsOneCanvas,
+                },
             ],
             background: None,
         };
@@ -166,7 +199,22 @@ mod tests {
 
     #[test]
     fn line_geometry() {
-        let f = Fixture::line("r", "Roof", 5, Point3 { x: 0.0, y: 0.0, z: 0.0 }, Point3 { x: 4.0, y: 0.0, z: 0.0 }, "d");
+        let f = Fixture::line(
+            "r",
+            "Roof",
+            5,
+            Point3 {
+                x: 0.0,
+                y: 0.0,
+                z: 0.0,
+            },
+            Point3 {
+                x: 4.0,
+                y: 0.0,
+                z: 0.0,
+            },
+            "d",
+        );
         assert_eq!(f.nodes[4].x, 4.0);
         assert_eq!(f.nodes[2].x, 2.0);
     }

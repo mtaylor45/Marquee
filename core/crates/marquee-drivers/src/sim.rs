@@ -22,7 +22,10 @@ impl UdpCapture {
     }
 
     /// `respond(packet, from, socket)` may return a reply datagram.
-    pub fn spawn(sock: UdpSocket, respond: impl Fn(&[u8], SocketAddr, &UdpSocket) -> Option<Vec<u8>> + Send + 'static) -> std::io::Result<Self> {
+    pub fn spawn(
+        sock: UdpSocket,
+        respond: impl Fn(&[u8], SocketAddr, &UdpSocket) -> Option<Vec<u8>> + Send + 'static,
+    ) -> std::io::Result<Self> {
         let addr = sock.local_addr()?;
         let packets: Packets = Default::default();
         let p = packets.clone();
@@ -69,7 +72,12 @@ impl UdpCapture {
 
 /// A fake Govee light: answers scans (to `reply_port` on the sender's IP)
 /// and records control packets.
-pub fn govee_light(bind: &str, sku: &str, mac: &str, reply_port: u16) -> std::io::Result<UdpCapture> {
+pub fn govee_light(
+    bind: &str,
+    sku: &str,
+    mac: &str,
+    reply_port: u16,
+) -> std::io::Result<UdpCapture> {
     let sock = UdpSocket::bind(bind)?;
     let (sku, mac) = (sku.to_string(), mac.to_string());
     UdpCapture::spawn(sock, move |pkt, from, s| {
@@ -96,6 +104,13 @@ pub fn lifx_bulb(bind: &str, mac: [u8; 6]) -> std::io::Result<UdpCapture> {
         t[..6].copy_from_slice(&mac);
         let mut payload = vec![1u8];
         payload.extend_from_slice(&(port as u32).to_le_bytes());
-        Some(l::message(l::STATE_SERVICE, 0, u64::from_le_bytes(t), 0, false, &payload))
+        Some(l::message(
+            l::STATE_SERVICE,
+            0,
+            u64::from_le_bytes(t),
+            0,
+            false,
+            &payload,
+        ))
     })
 }

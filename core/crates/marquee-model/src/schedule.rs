@@ -3,11 +3,20 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum PlaylistItem {
-    Sequence { name: String },
+    Sequence {
+        name: String,
+    },
     /// Hold a static look for a while (attract mode between songs).
-    Hold { look: String, seconds: u32 },
+    Hold {
+        look: String,
+        seconds: u32,
+    },
     /// Fire an HA/MQTT action, e.g. a fog machine relay.
-    Action { action: String, #[serde(default)] data: serde_json::Value },
+    Action {
+        action: String,
+        #[serde(default)]
+        data: serde_json::Value,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -54,11 +63,23 @@ fn yes() -> bool {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum TriggerSource {
-    HaEvent { event_type: String, #[serde(default)] filter: serde_json::Value },
-    Mqtt { topic: String },
-    Webhook { id: String },
-    Time { hhmm: String },
-    MaTrackStart { player_id: Option<String> },
+    HaEvent {
+        event_type: String,
+        #[serde(default)]
+        filter: serde_json::Value,
+    },
+    Mqtt {
+        topic: String,
+    },
+    Webhook {
+        id: String,
+    },
+    Time {
+        hhmm: String,
+    },
+    MaTrackStart {
+        player_id: Option<String>,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

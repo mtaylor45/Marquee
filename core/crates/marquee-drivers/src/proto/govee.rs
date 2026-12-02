@@ -77,7 +77,22 @@ pub fn ble_frame(payload: &[u8]) -> [u8; 20] {
 
 /// Segment colour BLE command: `33 05 15 01 r g b 00×5 mask_lo mask_hi …`.
 pub fn segment_color(c: Rgb, mask: u16) -> [u8; 20] {
-    ble_frame(&[0x33, 0x05, 0x15, 0x01, c.r, c.g, c.b, 0, 0, 0, 0, 0, mask as u8, (mask >> 8) as u8])
+    ble_frame(&[
+        0x33,
+        0x05,
+        0x15,
+        0x01,
+        c.r,
+        c.g,
+        c.b,
+        0,
+        0,
+        0,
+        0,
+        0,
+        mask as u8,
+        (mask >> 8) as u8,
+    ])
 }
 
 /// Pack per-segment colours into ptReal packets. Segments sharing a colour
@@ -90,7 +105,10 @@ pub fn ptreal_segments(cells: &[Rgb]) -> Vec<Value> {
             None => groups.push((*c, 1 << i)),
         }
     }
-    let frames: Vec<String> = groups.iter().map(|(c, m)| b64(&segment_color(*c, *m))).collect();
+    let frames: Vec<String> = groups
+        .iter()
+        .map(|(c, m)| b64(&segment_color(*c, *m)))
+        .collect();
     frames
         .chunks(PTREAL_MAX_PER_PACKET)
         .map(|ch| json!({"msg": {"cmd": "ptReal", "data": {"command": ch}}}))
@@ -102,16 +120,29 @@ mod tests {
     use super::*;
 
     fn decode(v: &Value) -> Vec<u8> {
-        base64::engine::general_purpose::STANDARD.decode(v["msg"]["data"]["pt"].as_str().unwrap()).unwrap()
+        base64::engine::general_purpose::STANDARD
+            .decode(v["msg"]["data"]["pt"].as_str().unwrap())
+            .unwrap()
     }
 
     #[test]
     fn razer_layout() {
-        let f = decode(&razer_frame(&[Rgb::new(1, 2, 3), Rgb::new(4, 5, 6), Rgb::new(7, 8, 9), Rgb::new(10, 11, 12)], true));
+        let f = decode(&razer_frame(
+            &[
+                Rgb::new(1, 2, 3),
+                Rgb::new(4, 5, 6),
+                Rgb::new(7, 8, 9),
+                Rgb::new(10, 11, 12),
+            ],
+            true,
+        ));
         assert_eq!(&f[..6], &[0xBB, 0x00, 0x0E, 0xB0, 0x01, 0x04]);
         assert_eq!(f.len(), 6 + 12 + 1);
         assert_eq!(xor(&f), 0, "checksum makes total XOR zero");
-        assert_eq!(decode(&razer_enable(true)), vec![0xBB, 0x00, 0x01, 0xB1, 0x01, 0x0A]);
+        assert_eq!(
+            decode(&razer_enable(true)),
+            vec![0xBB, 0x00, 0x01, 0xB1, 0x01, 0x0A]
+        );
     }
 
     #[test]
@@ -122,7 +153,9 @@ mod tests {
         assert_eq!(p.len(), 1);
         let cmds = p[0]["msg"]["data"]["command"].as_array().unwrap();
         assert_eq!(cmds.len(), 2);
-        let f = base64::engine::general_purpose::STANDARD.decode(cmds[0].as_str().unwrap()).unwrap();
+        let f = base64::engine::general_purpose::STANDARD
+            .decode(cmds[0].as_str().unwrap())
+            .unwrap();
         assert_eq!(f.len(), 20);
         assert_eq!((f[12], f[13]), (0x0F, 0x00));
         // 15 distinct colours → 2 packets.

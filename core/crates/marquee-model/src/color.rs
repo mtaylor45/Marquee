@@ -86,7 +86,11 @@ pub struct Hsv {
 
 impl Hsv {
     pub fn new(h: f32, s: f32, v: f32) -> Self {
-        Self { h: h.rem_euclid(360.0), s: s.clamp(0.0, 1.0), v: v.clamp(0.0, 1.0) }
+        Self {
+            h: h.rem_euclid(360.0),
+            s: s.clamp(0.0, 1.0),
+            v: v.clamp(0.0, 1.0),
+        }
     }
 
     pub fn to_rgb(self) -> Rgb {
@@ -121,7 +125,12 @@ mod tests {
 
     #[test]
     fn hsv_roundtrip() {
-        for c in [Rgb::new(255, 0, 0), Rgb::new(0, 255, 0), Rgb::new(12, 200, 99), Rgb::WHITE] {
+        for c in [
+            Rgb::new(255, 0, 0),
+            Rgb::new(0, 255, 0),
+            Rgb::new(12, 200, 99),
+            Rgb::WHITE,
+        ] {
             assert_eq!(c.to_hsv().to_rgb(), c);
         }
     }

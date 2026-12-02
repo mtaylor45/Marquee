@@ -13,7 +13,13 @@ pub struct WindowStats {
     pub fixtures: Vec<(String, f32, f32, f32)>,
 }
 
-pub fn frame_stats(layout: &Layout, seq: &Sequence, window_ms: u32, start_ms: u32, end_ms: u32) -> Vec<WindowStats> {
+pub fn frame_stats(
+    layout: &Layout,
+    seq: &Sequence,
+    window_ms: u32,
+    start_ms: u32,
+    end_ms: u32,
+) -> Vec<WindowStats> {
     let r = Renderer::new(layout, seq);
     let end = end_ms.min(seq.duration_ms);
     let window = window_ms.max(seq.frame_ms);
@@ -21,7 +27,11 @@ pub fn frame_stats(layout: &Layout, seq: &Sequence, window_ms: u32, start_ms: u3
     let mut w = start_ms;
     while w < end {
         let we = (w + window).min(end);
-        let mut acc: Vec<(String, f32, f32, f32, u32)> = layout.fixtures.iter().map(|f| (f.id.clone(), 0.0, 0.0, 0.0, 0)).collect();
+        let mut acc: Vec<(String, f32, f32, f32, u32)> = layout
+            .fixtures
+            .iter()
+            .map(|f| (f.id.clone(), 0.0, 0.0, 0.0, 0))
+            .collect();
         let mut t = w;
         while t < we {
             let frame = r.render(t);
@@ -38,10 +48,13 @@ pub fn frame_stats(layout: &Layout, seq: &Sequence, window_ms: u32, start_ms: u3
         out.push(WindowStats {
             start_ms: w,
             end_ms: we,
-            fixtures: acc.into_iter().map(|(id, b, c, s, k)| {
-                let k = k.max(1) as f32;
-                (id, b / k, c / k, s / k)
-            }).collect(),
+            fixtures: acc
+                .into_iter()
+                .map(|(id, b, c, s, k)| {
+                    let k = k.max(1) as f32;
+                    (id, b / k, c / k, s / k)
+                })
+                .collect(),
         });
         w = we;
     }

@@ -12,7 +12,10 @@ pub struct DeviceMapper<'a> {
 
 impl<'a> DeviceMapper<'a> {
     pub fn new(layout: &'a Layout, devices: &'a [Device]) -> Self {
-        let cells = devices.iter().map(|d| (d.id.clone(), d.cells() as usize)).collect();
+        let cells = devices
+            .iter()
+            .map(|d| (d.id.clone(), d.cells() as usize))
+            .collect();
         Self { layout, cells }
     }
 
@@ -22,10 +25,16 @@ impl<'a> DeviceMapper<'a> {
     pub fn map(&self, frame: &FixtureFrame) -> BTreeMap<String, Vec<Rgb>> {
         let mut acc: BTreeMap<&str, Vec<(u32, u32, u32, u32)>> = BTreeMap::new();
         for f in &self.layout.fixtures {
-            let Some(colors) = frame.get(&f.id) else { continue };
+            let Some(colors) = frame.get(&f.id) else {
+                continue;
+            };
             for m in &f.map {
-                let Some(&ncells) = self.cells.get(&m.device) else { continue };
-                let slot = acc.entry(m.device.as_str()).or_insert_with(|| vec![(0, 0, 0, 0); ncells]);
+                let Some(&ncells) = self.cells.get(&m.device) else {
+                    continue;
+                };
+                let slot = acc
+                    .entry(m.device.as_str())
+                    .or_insert_with(|| vec![(0, 0, 0, 0); ncells]);
                 for k in 0..m.count {
                     let node = (m.node_start + k) as usize;
                     let Some(c) = colors.get(node) else { continue };
@@ -50,7 +59,11 @@ impl<'a> DeviceMapper<'a> {
             .map(|(d, v)| {
                 let cells = v
                     .into_iter()
-                    .map(|(r, g, b, n)| r.checked_div(n).map(|r| Rgb::new(r as u8, (g / n) as u8, (b / n) as u8)).unwrap_or(Rgb::BLACK))
+                    .map(|(r, g, b, n)| {
+                        r.checked_div(n)
+                            .map(|r| Rgb::new(r as u8, (g / n) as u8, (b / n) as u8))
+                            .unwrap_or(Rgb::BLACK)
+                    })
                     .collect();
                 (d.to_string(), cells)
             })
@@ -74,11 +87,19 @@ impl ChannelMap {
         let mut next = 0u32;
         for d in devices.iter().filter(|d| d.tier <= Tier::T1) {
             let n = d.cells() * 3;
-            let start = d.config.get("start_channel").and_then(|v| v.as_u64()).map(|v| v as u32).unwrap_or(next);
+            let start = d
+                .config
+                .get("start_channel")
+                .and_then(|v| v.as_u64())
+                .map(|v| v as u32)
+                .unwrap_or(next);
             entries.push((d.id.clone(), start, n));
             next = next.max(start + n);
         }
-        Self { entries, total: next }
+        Self {
+            entries,
+            total: next,
+        }
     }
 }
 
@@ -88,16 +109,53 @@ mod tests {
     use marquee_model::{Capability, Fixture, Point3, TimingProfile};
 
     fn dev(id: &str, caps: Vec<Capability>, tier: Tier) -> Device {
-        Device { id: id.into(), name: id.into(), driver: "sim".into(), address: "x".into(), capabilities: caps, tier, timing: TimingProfile::default(), model: None, enabled: true, config: serde_json::Value::Null }
+        Device {
+            id: id.into(),
+            name: id.into(),
+            driver: "sim".into(),
+            address: "x".into(),
+            capabilities: caps,
+            tier,
+            timing: TimingProfile::default(),
+            model: None,
+            enabled: true,
+            config: serde_json::Value::Null,
+        }
     }
 
     #[test]
     fn downsamples_nodes_to_segments() {
-        let layout = Layout { fixtures: vec![Fixture::line("roof", "Roof", 10, Point3::default(), Point3 { x: 9.0, y: 0.0, z: 0.0 }, "strip")], groups: vec![], background: None };
+        let layout = Layout {
+            fixtures: vec![Fixture::line(
+                "roof",
+                "Roof",
+                10,
+                Point3::default(),
+                Point3 {
+                    x: 9.0,
+                    y: 0.0,
+                    z: 0.0,
+                },
+                "strip",
+            )],
+            groups: vec![],
+            background: None,
+        };
         let devices = vec![dev("strip", vec![Capability::Segments { n: 5 }], Tier::T1)];
         let m = DeviceMapper::new(&layout, &devices);
         let mut f = FixtureFrame::new();
-        f.insert("roof".into(), (0..10).map(|i| if i < 2 { Rgb::new(200, 0, 0) } else { Rgb::BLACK }).collect());
+        f.insert(
+            "roof".into(),
+            (0..10)
+                .map(|i| {
+                    if i < 2 {
+                        Rgb::new(200, 0, 0)
+                    } else {
+                        Rgb::BLACK
+                    }
+                })
+                .collect(),
+        );
         let out = m.map(&f);
         assert_eq!(out["strip"].len(), 5);
         assert_eq!(out["strip"][0], Rgb::new(200, 0, 0));
@@ -107,7 +165,14 @@ mod tests {
     #[test]
     fn channel_map_packs_t0() {
         let d = vec![
-            dev("a", vec![Capability::Pixels { n: 10, order: "RGB".into() }], Tier::T0),
+            dev(
+                "a",
+                vec![Capability::Pixels {
+                    n: 10,
+                    order: "RGB".into(),
+                }],
+                Tier::T0,
+            ),
             dev("bulb", vec![Capability::Rgb], Tier::T3),
             dev("b", vec![Capability::Segments { n: 4 }], Tier::T1),
         ];

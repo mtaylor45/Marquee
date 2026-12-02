@@ -89,14 +89,20 @@ pub struct Project {
 }
 
 pub fn valid_name(name: &str) -> bool {
-    !name.is_empty() && name.len() <= 128 && name.chars().all(|c| c.is_ascii_alphanumeric() || "-_ .".contains(c)) && !name.starts_with('.')
+    !name.is_empty()
+        && name.len() <= 128
+        && name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || "-_ .".contains(c))
+        && !name.starts_with('.')
 }
 
 impl Project {
     pub fn open(root: impl Into<PathBuf>) -> Result<Self> {
         let root = root.into();
         for d in ["sequences", "audio", "analysis", "render"] {
-            std::fs::create_dir_all(root.join(d)).with_context(|| format!("creating {}", root.join(d).display()))?;
+            std::fs::create_dir_all(root.join(d))
+                .with_context(|| format!("creating {}", root.join(d).display()))?;
         }
         Ok(Self { root })
     }
@@ -111,7 +117,10 @@ impl Project {
     }
 
     fn write<T: Serialize>(&self, file: &str, v: &T) -> Result<()> {
-        atomic_write(&self.root.join(file), serde_json::to_string_pretty(v)?.as_bytes())
+        atomic_write(
+            &self.root.join(file),
+            serde_json::to_string_pretty(v)?.as_bytes(),
+        )
     }
 
     pub fn layout(&self) -> Result<Layout> {
@@ -155,7 +164,12 @@ impl Project {
     pub fn sequence_names(&self) -> Result<Vec<String>> {
         let mut v: Vec<String> = std::fs::read_dir(self.root.join("sequences"))?
             .filter_map(|e| e.ok())
-            .filter_map(|e| e.file_name().to_str().and_then(|n| n.strip_suffix(".mqseq")).map(String::from))
+            .filter_map(|e| {
+                e.file_name()
+                    .to_str()
+                    .and_then(|n| n.strip_suffix(".mqseq"))
+                    .map(String::from)
+            })
             .collect();
         v.sort();
         Ok(v)
@@ -165,7 +179,8 @@ impl Project {
         if !valid_name(name) {
             bail!("invalid sequence name");
         }
-        let s = std::fs::read_to_string(self.root.join("sequences").join(format!("{name}.mqseq"))).with_context(|| format!("sequence {name} not found"))?;
+        let s = std::fs::read_to_string(self.root.join("sequences").join(format!("{name}.mqseq")))
+            .with_context(|| format!("sequence {name} not found"))?;
         Ok(Sequence::from_json(&s)?)
     }
 
@@ -174,7 +189,10 @@ impl Project {
             bail!("invalid sequence name");
         }
         seq.validate()?;
-        atomic_write(&self.root.join("sequences").join(format!("{name}.mqseq")), seq.to_json()?.as_bytes())
+        atomic_write(
+            &self.root.join("sequences").join(format!("{name}.mqseq")),
+            seq.to_json()?.as_bytes(),
+        )
     }
 
     pub fn render_dir(&self, seq: &str) -> Result<PathBuf> {

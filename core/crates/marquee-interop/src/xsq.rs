@@ -52,7 +52,10 @@ fn parse_palette(s: &str) -> Palette {
     let kv: BTreeMap<&str, &str> = s.split(',').filter_map(|p| p.split_once('=')).collect();
     let mut colors = Vec::new();
     for i in 1..=8 {
-        let checked = kv.get(format!("C_CHECKBOX_Palette{i}").as_str()).map(|v| *v == "1").unwrap_or(false);
+        let checked = kv
+            .get(format!("C_CHECKBOX_Palette{i}").as_str())
+            .map(|v| *v == "1")
+            .unwrap_or(false);
         if let (true, Some(c)) = (checked, kv.get(format!("C_BUTTON_Palette{i}").as_str())) {
             if let Some(rgb) = Rgb::from_hex(c) {
                 colors.push(rgb);
@@ -66,14 +69,30 @@ fn write_palette(p: &Palette) -> String {
     let mut parts = Vec::new();
     for i in 0..8 {
         let c = p.colors.get(i).copied().unwrap_or(Rgb::WHITE);
-        parts.push(format!("C_BUTTON_Palette{}={}", i + 1, c.to_hex().to_uppercase()));
-        parts.push(format!("C_CHECKBOX_Palette{}={}", i + 1, (i < p.colors.len()) as u8));
+        parts.push(format!(
+            "C_BUTTON_Palette{}={}",
+            i + 1,
+            c.to_hex().to_uppercase()
+        ));
+        parts.push(format!(
+            "C_CHECKBOX_Palette{}={}",
+            i + 1,
+            (i < p.colors.len()) as u8
+        ));
     }
     parts.join(",")
 }
 
 fn slug(s: &str) -> String {
-    s.chars().map(|c| if c.is_ascii_alphanumeric() { c.to_ascii_lowercase() } else { '-' }).collect()
+    s.chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() {
+                c.to_ascii_lowercase()
+            } else {
+                '-'
+            }
+        })
+        .collect()
 }
 
 pub fn import(s: &str) -> Result<(Sequence, Lossiness)> {
@@ -83,17 +102,40 @@ pub fn import(s: &str) -> Result<(Sequence, Lossiness)> {
         return Err(InteropError::Format("root is not <xsequence>".into()));
     }
     let mut report = Lossiness::default();
-    let text = |tag: &str| root.descendants().find(|n| n.has_tag_name(tag)).and_then(|n| n.text()).map(|t| t.trim().to_string());
-    let duration_ms = text("sequenceDuration").and_then(|v| v.parse::<f64>().ok()).map(|s| (s * 1000.0) as u32).unwrap_or(0);
-    let frame_ms = text("sequenceTiming").and_then(|v| v.trim_end_matches("ms").trim().parse().ok()).unwrap_or(50);
-    let mut seq = Sequence::new(&text("song").unwrap_or_else(|| "imported".into()), duration_ms.max(1), frame_ms);
+    let text = |tag: &str| {
+        root.descendants()
+            .find(|n| n.has_tag_name(tag))
+            .and_then(|n| n.text())
+            .map(|t| t.trim().to_string())
+    };
+    let duration_ms = text("sequenceDuration")
+        .and_then(|v| v.parse::<f64>().ok())
+        .map(|s| (s * 1000.0) as u32)
+        .unwrap_or(0);
+    let frame_ms = text("sequenceTiming")
+        .and_then(|v| v.trim_end_matches("ms").trim().parse().ok())
+        .unwrap_or(50);
+    let mut seq = Sequence::new(
+        &text("song").unwrap_or_else(|| "imported".into()),
+        duration_ms.max(1),
+        frame_ms,
+    );
     seq.audio = text("mediaFile");
 
-    let palettes: Vec<String> = root.descendants().filter(|n| n.has_tag_name("ColorPalette")).map(|n| n.text().unwrap_or("").to_string()).collect();
+    let palettes: Vec<String> = root
+        .descendants()
+        .filter(|n| n.has_tag_name("ColorPalette"))
+        .map(|n| n.text().unwrap_or("").to_string())
+        .collect();
     let db: Vec<String> = root
         .descendants()
         .find(|n| n.has_tag_name("EffectDB"))
-        .map(|d| d.children().filter(|n| n.has_tag_name("Effect")).map(|n| n.text().unwrap_or("").to_string()).collect())
+        .map(|d| {
+            d.children()
+                .filter(|n| n.has_tag_name("Effect"))
+                .map(|n| n.text().unwrap_or("").to_string())
+                .collect()
+        })
         .unwrap_or_default();
 
     let mut layers: BTreeMap<usize, Vec<EffectInstance>> = BTreeMap::new();
@@ -104,21 +146,39 @@ pub fn import(s: &str) -> Result<(Sequence, Lossiness)> {
     for el in ee.children().filter(|n| n.has_tag_name("Element")) {
         let name = el.attribute("name").unwrap_or("");
         let ty = el.attribute("type").unwrap_or("model");
-        let effect_layers: Vec<_> = el.children().filter(|n| n.has_tag_name("EffectLayer")).collect();
+        let effect_layers: Vec<_> = el
+            .children()
+            .filter(|n| n.has_tag_name("EffectLayer"))
+            .collect();
         if ty == "timing" {
             for l in effect_layers.iter().take(1) {
                 let marks = l
                     .children()
                     .filter(|n| n.has_tag_name("Effect"))
-                    .map(|e| TimingMark { start_ms: attr_u32(e, &["startTime", "starttime"]).unwrap_or(0), end_ms: attr_u32(e, &["endTime", "endtime"]), label: e.attribute("label").unwrap_or("").into() })
+                    .map(|e| TimingMark {
+                        start_ms: attr_u32(e, &["startTime", "starttime"]).unwrap_or(0),
+                        end_ms: attr_u32(e, &["endTime", "endtime"]),
+                        label: e.attribute("label").unwrap_or("").into(),
+                    })
                     .collect();
                 let lname = name.to_lowercase();
-                let kind = ["beats", "bars", "sections", "words", "phonemes"].iter().find(|k| lname.contains(&k[..k.len() - 1])).copied().unwrap_or("user");
-                seq.timing_tracks.push(TimingTrack { name: name.into(), kind: kind.into(), marks });
+                let kind = ["beats", "bars", "sections", "words", "phonemes"]
+                    .iter()
+                    .find(|k| lname.contains(&k[..k.len() - 1]))
+                    .copied()
+                    .unwrap_or("user");
+                seq.timing_tracks.push(TimingTrack {
+                    name: name.into(),
+                    kind: kind.into(),
+                    marks,
+                });
             }
             continue;
         }
-        if el.children().any(|n| n.has_tag_name("SubModelEffectLayer") || n.has_tag_name("Strand")) {
+        if el
+            .children()
+            .any(|n| n.has_tag_name("SubModelEffectLayer") || n.has_tag_name("Strand"))
+        {
             report.note(format!("'{name}': submodel/strand effects not imported"));
         }
         for (li, l) in effect_layers.iter().enumerate() {
@@ -131,8 +191,19 @@ pub fn import(s: &str) -> Result<(Sequence, Lossiness)> {
                         format!("xl:{xl_name}")
                     }
                 };
-                let settings = e.attribute("ref").and_then(|r| r.parse::<usize>().ok()).and_then(|r| db.get(r)).cloned().or_else(|| e.text().map(String::from)).unwrap_or_default();
-                let pal_raw = e.attribute("palette").and_then(|r| r.parse::<usize>().ok()).and_then(|r| palettes.get(r)).cloned().unwrap_or_default();
+                let settings = e
+                    .attribute("ref")
+                    .and_then(|r| r.parse::<usize>().ok())
+                    .and_then(|r| db.get(r))
+                    .cloned()
+                    .or_else(|| e.text().map(String::from))
+                    .unwrap_or_default();
+                let pal_raw = e
+                    .attribute("palette")
+                    .and_then(|r| r.parse::<usize>().ok())
+                    .and_then(|r| palettes.get(r))
+                    .cloned()
+                    .unwrap_or_default();
                 let mut params = BTreeMap::new();
                 params.insert("xl_settings".into(), Param::Text(settings));
                 params.insert("xl_palette".into(), Param::Text(pal_raw.clone()));
@@ -145,7 +216,9 @@ pub fn import(s: &str) -> Result<(Sequence, Lossiness)> {
                     kind,
                     target: slug(name),
                     start_ms: attr_u32(e, &["startTime", "starttime"]).unwrap_or(0),
-                    end_ms: attr_u32(e, &["endTime", "endtime"]).unwrap_or(0).max(attr_u32(e, &["startTime"]).unwrap_or(0) + 1),
+                    end_ms: attr_u32(e, &["endTime", "endtime"])
+                        .unwrap_or(0)
+                        .max(attr_u32(e, &["startTime"]).unwrap_or(0) + 1),
                     params,
                     palette: parse_palette(&pal_raw),
                     locked: true,
@@ -156,7 +229,13 @@ pub fn import(s: &str) -> Result<(Sequence, Lossiness)> {
     }
     // xLights layer 0 is the top → put it last.
     for (li, effects) in layers.into_iter().rev() {
-        seq.layers.push(Layer { name: format!("xl-{li}"), blend: BlendMode::Normal, opacity: 1.0, effects, generated: false });
+        seq.layers.push(Layer {
+            name: format!("xl-{li}"),
+            blend: BlendMode::Normal,
+            opacity: 1.0,
+            effects,
+            generated: false,
+        });
     }
     Ok((seq, report))
 }
@@ -185,7 +264,10 @@ pub fn export(seq: &Sequence, models: &BTreeMap<String, String>) -> (String, Los
     for (i, layer) in seq.layers.iter().enumerate() {
         let xl_layer = nl - 1 - i;
         if layer.blend != BlendMode::Normal || layer.opacity < 1.0 {
-            report.note(format!("layer '{}': blend/opacity not exported", layer.name));
+            report.note(format!(
+                "layer '{}': blend/opacity not exported",
+                layer.name
+            ));
         }
         for e in &layer.effects {
             let (name, exact) = match e.kind.strip_prefix("xl:") {
@@ -196,7 +278,10 @@ pub fn export(seq: &Sequence, models: &BTreeMap<String, String>) -> (String, Los
                 }
             };
             if !exact {
-                report.note(format!("effect '{}' exported approximately as '{name}'", e.kind));
+                report.note(format!(
+                    "effect '{}' exported approximately as '{name}'",
+                    e.kind
+                ));
             }
             let settings = match e.params.get("xl_settings") {
                 Some(Param::Text(s)) => s.clone(),
@@ -213,8 +298,16 @@ pub fn export(seq: &Sequence, models: &BTreeMap<String, String>) -> (String, Los
             };
             let r = intern(&mut db, settings);
             let p = intern(&mut pals, pal);
-            let tgt = models.get(&e.target).cloned().unwrap_or_else(|| e.target.clone());
-            by_target.entry(tgt).or_default().entry(xl_layer).or_default().push(format!(
+            let tgt = models
+                .get(&e.target)
+                .cloned()
+                .unwrap_or_else(|| e.target.clone());
+            by_target
+                .entry(tgt)
+                .or_default()
+                .entry(xl_layer)
+                .or_default()
+                .push(format!(
                 "<Effect ref=\"{r}\" name=\"{}\" startTime=\"{}\" endTime=\"{}\" palette=\"{p}\"/>",
                 esc(&name),
                 e.start_ms,
@@ -226,10 +319,23 @@ pub fn export(seq: &Sequence, models: &BTreeMap<String, String>) -> (String, Los
     let mut s = String::from("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<xsequence BaseChannel=\"0\" ChanCtrlBasic=\"0\" ChanCtrlColor=\"0\" FixedPointTiming=\"1\" ModelBlending=\"true\">\n");
     s += "  <head>\n    <version>2024.01</version>\n    <author>Marquee</author>\n";
     s += &format!("    <song>{}</song>\n", esc(&seq.name));
-    s += &format!("    <mediaFile>{}</mediaFile>\n", esc(seq.audio.as_deref().unwrap_or("")));
+    s += &format!(
+        "    <mediaFile>{}</mediaFile>\n",
+        esc(seq.audio.as_deref().unwrap_or(""))
+    );
     s += &format!("    <sequenceTiming>{} ms</sequenceTiming>\n", seq.frame_ms);
-    s += &format!("    <sequenceType>{}</sequenceType>\n", if seq.audio.is_some() { "Media" } else { "Animation" });
-    s += &format!("    <sequenceDuration>{:.3}</sequenceDuration>\n  </head>\n", seq.duration_ms as f64 / 1000.0);
+    s += &format!(
+        "    <sequenceType>{}</sequenceType>\n",
+        if seq.audio.is_some() {
+            "Media"
+        } else {
+            "Animation"
+        }
+    );
+    s += &format!(
+        "    <sequenceDuration>{:.3}</sequenceDuration>\n  </head>\n",
+        seq.duration_ms as f64 / 1000.0
+    );
     s += "  <ColorPalettes>\n";
     for p in &pals {
         s += &format!("    <ColorPalette>{}</ColorPalette>\n", esc(p));
@@ -244,14 +350,30 @@ pub fn export(seq: &Sequence, models: &BTreeMap<String, String>) -> (String, Los
         s += &format!("    <Element collapsed=\"0\" type=\"timing\" name=\"{}\" visible=\"1\" active=\"1\"/>\n", esc(&t.name));
     }
     for tgt in by_target.keys() {
-        s += &format!("    <Element collapsed=\"0\" type=\"model\" name=\"{}\" visible=\"1\"/>\n", esc(tgt));
+        s += &format!(
+            "    <Element collapsed=\"0\" type=\"model\" name=\"{}\" visible=\"1\"/>\n",
+            esc(tgt)
+        );
     }
     s += "  </DisplayElements>\n  <ElementEffects>\n";
     for t in &seq.timing_tracks {
-        s += &format!("    <Element type=\"timing\" name=\"{}\">\n      <EffectLayer>\n", esc(&t.name));
+        s += &format!(
+            "    <Element type=\"timing\" name=\"{}\">\n      <EffectLayer>\n",
+            esc(&t.name)
+        );
         for (i, m) in t.marks.iter().enumerate() {
-            let end = m.end_ms.unwrap_or_else(|| t.marks.get(i + 1).map(|n| n.start_ms).unwrap_or(m.start_ms + 1));
-            s += &format!("        <Effect label=\"{}\" startTime=\"{}\" endTime=\"{}\"/>\n", esc(&m.label), m.start_ms, end);
+            let end = m.end_ms.unwrap_or_else(|| {
+                t.marks
+                    .get(i + 1)
+                    .map(|n| n.start_ms)
+                    .unwrap_or(m.start_ms + 1)
+            });
+            s += &format!(
+                "        <Effect label=\"{}\" startTime=\"{}\" endTime=\"{}\"/>\n",
+                esc(&m.label),
+                m.start_ms,
+                end
+            );
         }
         s += "      </EffectLayer>\n    </Element>\n";
     }
@@ -267,7 +389,10 @@ pub fn export(seq: &Sequence, models: &BTreeMap<String, String>) -> (String, Los
         }
         s += "    </Element>\n";
     }
-    s += &format!("  </ElementEffects>\n  <nextid>{}</nextid>\n</xsequence>\n", db.len());
+    s += &format!(
+        "  </ElementEffects>\n  <nextid>{}</nextid>\n</xsequence>\n",
+        db.len()
+    );
     (s, report)
 }
 
@@ -315,8 +440,14 @@ mod tests {
         assert!(xml.contains("E_SLIDER_Bars_BarCount=3"));
         assert!(xml.contains("<Element collapsed=\"0\" type=\"model\" name=\"Roof Line\""));
         let (back, _) = import(&xml).unwrap();
-        let a: Vec<_> = s.effects().map(|e| (&e.kind, &e.target, e.start_ms, e.end_ms)).collect();
-        let b: Vec<_> = back.effects().map(|e| (&e.kind, &e.target, e.start_ms, e.end_ms)).collect();
+        let a: Vec<_> = s
+            .effects()
+            .map(|e| (&e.kind, &e.target, e.start_ms, e.end_ms))
+            .collect();
+        let b: Vec<_> = back
+            .effects()
+            .map(|e| (&e.kind, &e.target, e.start_ms, e.end_ms))
+            .collect();
         assert_eq!(a, b);
         assert_eq!(back.layers.len(), 2);
     }

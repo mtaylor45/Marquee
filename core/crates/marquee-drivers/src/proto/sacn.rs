@@ -7,7 +7,14 @@ pub fn multicast_addr(universe: u16) -> [u8; 4] {
 }
 
 /// Build one E1.31 data packet for `universe` with up to 512 slots.
-pub fn packet(cid: &[u8; 16], source: &str, universe: u16, seq: u8, priority: u8, slots: &[u8]) -> Vec<u8> {
+pub fn packet(
+    cid: &[u8; 16],
+    source: &str,
+    universe: u16,
+    seq: u8,
+    priority: u8,
+    slots: &[u8],
+) -> Vec<u8> {
     let n = slots.len().min(512);
     let total = 126 + n;
     let mut p = Vec::with_capacity(total);

@@ -11,7 +11,10 @@ pub fn parse(s: &str) -> Result<Vec<TimingTrack>> {
     for t in doc.descendants().filter(|n| n.has_tag_name("timing")) {
         let name = t.attribute("name").unwrap_or("Timing").to_string();
         // One track per EffectLayer (multi-layer tracks: phrases/words/phonemes).
-        let layers: Vec<_> = t.children().filter(|n| n.has_tag_name("EffectLayer")).collect();
+        let layers: Vec<_> = t
+            .children()
+            .filter(|n| n.has_tag_name("EffectLayer"))
+            .collect();
         for (li, layer) in layers.iter().enumerate() {
             let marks = layer
                 .children()
@@ -23,7 +26,15 @@ pub fn parse(s: &str) -> Result<Vec<TimingTrack>> {
                 })
                 .collect();
             let kind = guess_kind(&name, li, layers.len());
-            out.push(TimingTrack { name: if li == 0 { name.clone() } else { format!("{name} ({kind})") }, kind, marks });
+            out.push(TimingTrack {
+                name: if li == 0 {
+                    name.clone()
+                } else {
+                    format!("{name} ({kind})")
+                },
+                kind,
+                marks,
+            });
         }
     }
     Ok(out)
@@ -45,10 +56,23 @@ fn guess_kind(name: &str, layer: usize, layers: usize) -> String {
 pub fn write(tracks: &[TimingTrack]) -> String {
     let mut s = String::from("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<timings>\n");
     for t in tracks {
-        s += &format!("  <timing name=\"{}\" SourceVersion=\"marquee\">\n    <EffectLayer>\n", esc(&t.name));
+        s += &format!(
+            "  <timing name=\"{}\" SourceVersion=\"marquee\">\n    <EffectLayer>\n",
+            esc(&t.name)
+        );
         for (i, m) in t.marks.iter().enumerate() {
-            let end = m.end_ms.unwrap_or_else(|| t.marks.get(i + 1).map(|n| n.start_ms).unwrap_or(m.start_ms + 1));
-            s += &format!("      <Effect label=\"{}\" starttime=\"{}\" endtime=\"{}\" />\n", esc(&m.label), m.start_ms, end);
+            let end = m.end_ms.unwrap_or_else(|| {
+                t.marks
+                    .get(i + 1)
+                    .map(|n| n.start_ms)
+                    .unwrap_or(m.start_ms + 1)
+            });
+            s += &format!(
+                "      <Effect label=\"{}\" starttime=\"{}\" endtime=\"{}\" />\n",
+                esc(&m.label),
+                m.start_ms,
+                end
+            );
         }
         s += "    </EffectLayer>\n  </timing>\n";
     }

@@ -22,7 +22,12 @@ impl Default for TimelineClock {
 
 impl TimelineClock {
     pub fn new() -> Self {
-        Self { origin: Instant::now(), anchor: None, paused_at_ms: 0.0, correction_ms: 0.0 }
+        Self {
+            origin: Instant::now(),
+            anchor: None,
+            paused_at_ms: 0.0,
+            correction_ms: 0.0,
+        }
     }
 
     /// Start playing: audio was (or will be) sent at `audio_sent`, and the
@@ -56,7 +61,11 @@ impl TimelineClock {
         match self.anchor {
             Some(a) => {
                 let now = Instant::now();
-                let ms = if now >= a { (now - a).as_secs_f64() * 1000.0 } else { -((a - now).as_secs_f64() * 1000.0) };
+                let ms = if now >= a {
+                    (now - a).as_secs_f64() * 1000.0
+                } else {
+                    -((a - now).as_secs_f64() * 1000.0)
+                };
                 ms + self.correction_ms
             }
             None => self.paused_at_ms,
@@ -67,7 +76,11 @@ impl TimelineClock {
     pub fn instant_of(&self, t_ms: f64) -> Option<Instant> {
         let a = self.anchor?;
         let t = t_ms - self.correction_ms;
-        Some(if t >= 0.0 { a + Duration::from_secs_f64(t / 1000.0) } else { a - Duration::from_secs_f64(-t / 1000.0) })
+        Some(if t >= 0.0 {
+            a + Duration::from_secs_f64(t / 1000.0)
+        } else {
+            a - Duration::from_secs_f64(-t / 1000.0)
+        })
     }
 
     /// Feed an external position report (e.g. MA `elapsed_time`). Small

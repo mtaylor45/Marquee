@@ -8,7 +8,19 @@ use marquee_model::{EffectInstance, Hsv, Rgb};
 use crate::renderer::Px;
 
 pub const EFFECTS: &[&str] = &[
-    "off", "on", "color_wash", "fade", "chase", "twinkle", "strobe", "bars", "rainbow", "pulse", "shimmer", "wave", "meteor",
+    "off",
+    "on",
+    "color_wash",
+    "fade",
+    "chase",
+    "twinkle",
+    "strobe",
+    "bars",
+    "rainbow",
+    "pulse",
+    "shimmer",
+    "wave",
+    "meteor",
 ];
 
 /// Effects that flash and are therefore subject to the strobe policy.
@@ -32,7 +44,15 @@ impl<'a> EffectCtx<'a> {
         let x = e.progress(t_ms);
         let local_s = t_ms.saturating_sub(e.start_ms) as f32 / 1000.0;
         let (beat_phase, beat_index) = beat_phase(beats, t_ms);
-        Self { e, t_ms, x, local_s, node_count, beat_phase, beat_index }
+        Self {
+            e,
+            t_ms,
+            x,
+            local_s,
+            node_count,
+            beat_phase,
+            beat_index,
+        }
     }
 
     fn brightness(&self) -> f32 {
@@ -49,8 +69,15 @@ fn beat_phase(beats: &[u32], t: u32) -> (Option<f32>, u32) {
         return (None, 0);
     }
     let prev = beats[i - 1];
-    let len = if i < beats.len() { beats[i] - prev } else { beats[i - 1] - beats[i - 2] };
-    (Some(((t - prev) as f32 / len.max(1) as f32).clamp(0.0, 1.0)), (i - 1) as u32)
+    let len = if i < beats.len() {
+        beats[i] - prev
+    } else {
+        beats[i - 1] - beats[i - 2]
+    };
+    (
+        Some(((t - prev) as f32 / len.max(1) as f32).clamp(0.0, 1.0)),
+        (i - 1) as u32,
+    )
 }
 
 /// Deterministic 0..1 hash noise for twinkle/shimmer.
@@ -114,7 +141,10 @@ pub fn eval(ctx: &EffectCtx, u: f32, i: usize) -> Px {
             }
             let ph = ((ctx.local_s + offset) / period).fract();
             let level = (ph * std::f32::consts::PI).sin();
-            Px { c: pal.get(i + cycle as usize).scale(bri * level), a: 1.0 }
+            Px {
+                c: pal.get(i + cycle as usize).scale(bri * level),
+                a: 1.0,
+            }
         }
         // Full-canvas on/off at `hz` (capped later by the safety policy) or on beats.
         "strobe" => {
@@ -125,7 +155,11 @@ pub fn eval(ctx: &EffectCtx, u: f32, i: usize) -> Px {
                 let hz = e.num("hz", x, 4.0).max(0.1);
                 (ctx.local_s * hz).fract() < duty
             };
-            if on { px(pal.get(0)) } else { Px::solid(Rgb::BLACK) }
+            if on {
+                px(pal.get(0))
+            } else {
+                Px::solid(Rgb::BLACK)
+            }
         }
         // Palette bands scrolling along the canvas.
         "bars" => {
@@ -157,7 +191,11 @@ pub fn eval(ctx: &EffectCtx, u: f32, i: usize) -> Px {
         "shimmer" => {
             let rate = e.num("rate", x, 12.0).max(1.0);
             let slot = (ctx.local_s * rate) as u32;
-            if hash01(i as u32 ^ 0xA5A5, slot) < e.num("density", x, 0.2) { px(pal.get(0)) } else { Px::CLEAR }
+            if hash01(i as u32 ^ 0xA5A5, slot) < e.num("density", x, 0.2) {
+                px(pal.get(0))
+            } else {
+                Px::CLEAR
+            }
         }
         // Sine wave of brightness travelling along the canvas.
         "wave" => {
@@ -175,7 +213,10 @@ pub fn eval(ctx: &EffectCtx, u: f32, i: usize) -> Px {
             let d = head - u;
             if (0.0..tail).contains(&d) {
                 let k = 1.0 - d / tail;
-                Px { c: pal.get(0).scale(bri * k * k), a: 1.0 }
+                Px {
+                    c: pal.get(0).scale(bri * k * k),
+                    a: 1.0,
+                }
             } else {
                 Px::CLEAR
             }
@@ -191,7 +232,19 @@ mod tests {
     use marquee_model::Palette;
 
     fn e(kind: &str) -> EffectInstance {
-        EffectInstance { id: "e".into(), kind: kind.into(), target: "t".into(), start_ms: 0, end_ms: 1000, params: Default::default(), palette: Palette { colors: vec![Rgb::new(255, 0, 0), Rgb::new(0, 0, 255)] }, locked: false, generated_by: None }
+        EffectInstance {
+            id: "e".into(),
+            kind: kind.into(),
+            target: "t".into(),
+            start_ms: 0,
+            end_ms: 1000,
+            params: Default::default(),
+            palette: Palette {
+                colors: vec![Rgb::new(255, 0, 0), Rgb::new(0, 0, 255)],
+            },
+            locked: false,
+            generated_by: None,
+        }
     }
 
     #[test]
@@ -228,8 +281,12 @@ mod tests {
     #[test]
     fn twinkle_is_deterministic() {
         let t = e("twinkle");
-        let a: Vec<_> = (0..20).map(|i| eval(&EffectCtx::new(&t, 333, &[], 20), 0.0, i)).collect();
-        let b: Vec<_> = (0..20).map(|i| eval(&EffectCtx::new(&t, 333, &[], 20), 0.0, i)).collect();
+        let a: Vec<_> = (0..20)
+            .map(|i| eval(&EffectCtx::new(&t, 333, &[], 20), 0.0, i))
+            .collect();
+        let b: Vec<_> = (0..20)
+            .map(|i| eval(&EffectCtx::new(&t, 333, &[], 20), 0.0, i))
+            .collect();
         assert_eq!(a, b);
     }
 }

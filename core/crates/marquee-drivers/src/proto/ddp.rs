@@ -10,7 +10,11 @@ pub const MAX_DATA: usize = 1440;
 /// Split `rgb` into DDP packets; the last carries the PUSH flag.
 pub fn packets(rgb: &[u8], seq: u8) -> Vec<Vec<u8>> {
     let mut out = Vec::new();
-    let chunks: Vec<&[u8]> = if rgb.is_empty() { vec![&[][..]] } else { rgb.chunks(MAX_DATA).collect() };
+    let chunks: Vec<&[u8]> = if rgb.is_empty() {
+        vec![&[][..]]
+    } else {
+        rgb.chunks(MAX_DATA).collect()
+    };
     let n = chunks.len();
     for (i, c) in chunks.into_iter().enumerate() {
         let mut p = Vec::with_capacity(10 + c.len());

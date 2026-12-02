@@ -1,7 +1,9 @@
 //! `xlights_rgbeffects.xml` → layout fixtures, groups and placeholder T0 devices.
 
 use marquee_model::layout::{BufferStyle, NodeMap};
-use marquee_model::{Capability, Device, Fixture, FixtureType, Group, Layout, Point3, Tier, TimingProfile};
+use marquee_model::{
+    Capability, Device, Fixture, FixtureType, Group, Layout, Point3, Tier, TimingProfile,
+};
 
 use crate::xml::{attr_f32, attr_u32};
 use crate::{Lossiness, Result};
@@ -13,7 +15,15 @@ pub struct Imported {
 }
 
 fn slug(s: &str) -> String {
-    s.chars().map(|c| if c.is_ascii_alphanumeric() { c.to_ascii_lowercase() } else { '-' }).collect()
+    s.chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() {
+                c.to_ascii_lowercase()
+            } else {
+                '-'
+            }
+        })
+        .collect()
 }
 
 pub fn parse(s: &str) -> Result<Imported> {
@@ -21,7 +31,12 @@ pub fn parse(s: &str) -> Result<Imported> {
     let mut report = Lossiness::default();
     let mut fixtures = Vec::new();
     let mut devices = Vec::new();
-    for m in doc.descendants().filter(|n| n.has_tag_name("model") && n.parent().map(|p| p.has_tag_name("models")).unwrap_or(false)) {
+    for m in doc.descendants().filter(|n| {
+        n.has_tag_name("model")
+            && n.parent()
+                .map(|p| p.has_tag_name("models"))
+                .unwrap_or(false)
+    }) {
         let name = m.attribute("name").unwrap_or("model").to_string();
         let display = m.attribute("DisplayAs").unwrap_or("Custom");
         let strings = attr_u32(m, &["parm1"]).unwrap_or(1).max(1);
@@ -31,7 +46,13 @@ pub fn parse(s: &str) -> Result<Imported> {
             "Arches" => (FixtureType::Arch, strings * per),
             "Candy Canes" => (FixtureType::CandyCane, strings * per),
             d if d.starts_with("Tree") => (FixtureType::Tree, strings * per),
-            "Matrix" | "Horiz Matrix" | "Vert Matrix" => (FixtureType::Matrix { width: strings, height: per * attr_u32(m, &["parm3"]).unwrap_or(1).max(1) }, strings * per * attr_u32(m, &["parm3"]).unwrap_or(1).max(1)),
+            "Matrix" | "Horiz Matrix" | "Vert Matrix" => (
+                FixtureType::Matrix {
+                    width: strings,
+                    height: per * attr_u32(m, &["parm3"]).unwrap_or(1).max(1),
+                },
+                strings * per * attr_u32(m, &["parm3"]).unwrap_or(1).max(1),
+            ),
             "Channel Block" | "Single" => (FixtureType::Single, strings),
             other => {
                 report.note(format!("model '{name}': DisplayAs '{other}' imported as a line (geometry approximated)"));
@@ -44,18 +65,34 @@ pub fn parse(s: &str) -> Result<Imported> {
         let w = attr_f32(m, "ScaleX").unwrap_or(1.0);
         let dev_id = format!("xl-{}", slug(&name));
         let pts = (0..nodes)
-            .map(|i| Point3 { x: x0 + w * i as f32 / nodes.max(2) as f32, y: y0, z: z0 })
+            .map(|i| Point3 {
+                x: x0 + w * i as f32 / nodes.max(2) as f32,
+                y: y0,
+                z: z0,
+            })
             .collect();
         fixtures.push(Fixture {
             id: slug(&name),
             name: name.clone(),
             kind,
             nodes: pts,
-            map: vec![NodeMap { device: dev_id.clone(), node_start: 0, cell_start: 0, count: nodes, reverse: false }],
+            map: vec![NodeMap {
+                device: dev_id.clone(),
+                node_start: 0,
+                cell_start: 0,
+                count: nodes,
+                reverse: false,
+            }],
             tier: Some(Tier::T0),
         });
-        let start = m.attribute("StartChannel").and_then(|v| v.trim().parse::<u32>().ok()).map(|c| c.saturating_sub(1));
-        if m.attribute("StartChannel").map(|v| v.contains(':') || v.starts_with('!') || v.starts_with('>')).unwrap_or(false) {
+        let start = m
+            .attribute("StartChannel")
+            .and_then(|v| v.trim().parse::<u32>().ok())
+            .map(|c| c.saturating_sub(1));
+        if m.attribute("StartChannel")
+            .map(|v| v.contains(':') || v.starts_with('!') || v.starts_with('>'))
+            .unwrap_or(false)
+        {
             report.note(format!("model '{name}': controller-relative StartChannel kept as text; resolve against networks"));
         }
         devices.push(Device {
@@ -73,7 +110,9 @@ pub fn parse(s: &str) -> Result<Imported> {
         if m.children().any(|c| c.has_tag_name("subModel")) {
             report.note(format!("model '{name}': submodels not imported yet"));
         }
-        if m.children().any(|c| c.has_tag_name("faceInfo") || c.has_tag_name("stateInfo")) {
+        if m.children()
+            .any(|c| c.has_tag_name("faceInfo") || c.has_tag_name("stateInfo"))
+        {
             report.note(format!("model '{name}': faces/states not imported yet"));
         }
     }
@@ -83,11 +122,33 @@ pub fn parse(s: &str) -> Result<Imported> {
         .map(|g| Group {
             id: slug(g.attribute("name").unwrap_or("group")),
             name: g.attribute("name").unwrap_or("group").to_string(),
-            members: g.attribute("models").unwrap_or("").split(',').filter(|s| !s.is_empty()).map(slug).collect(),
-            buffer_style: if g.attribute("layout").map(|l| l.contains("Per Model")).unwrap_or(false) { BufferStyle::PerModel } else { BufferStyle::AsOneCanvas },
+            members: g
+                .attribute("models")
+                .unwrap_or("")
+                .split(',')
+                .filter(|s| !s.is_empty())
+                .map(slug)
+                .collect(),
+            buffer_style: if g
+                .attribute("layout")
+                .map(|l| l.contains("Per Model"))
+                .unwrap_or(false)
+            {
+                BufferStyle::PerModel
+            } else {
+                BufferStyle::AsOneCanvas
+            },
         })
         .collect();
-    Ok(Imported { layout: Layout { fixtures, groups, background: None }, devices, report })
+    Ok(Imported {
+        layout: Layout {
+            fixtures,
+            groups,
+            background: None,
+        },
+        devices,
+        report,
+    })
 }
 
 #[cfg(test)]

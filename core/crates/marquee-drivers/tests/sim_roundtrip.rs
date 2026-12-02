@@ -8,7 +8,18 @@ use marquee_model::{Capability, Device, Rgb, Tier, TimingProfile};
 use marquee_sched::OutputCommand;
 
 fn dev(driver: &str, addr: String, caps: Vec<Capability>, config: serde_json::Value) -> Device {
-    Device { id: format!("{driver}-1"), name: "t".into(), driver: driver.into(), address: addr, capabilities: caps, tier: Tier::T1, timing: TimingProfile::default(), model: None, enabled: true, config }
+    Device {
+        id: format!("{driver}-1"),
+        name: "t".into(),
+        driver: driver.into(),
+        address: addr,
+        capabilities: caps,
+        tier: Tier::T1,
+        timing: TimingProfile::default(),
+        model: None,
+        enabled: true,
+        config,
+    }
 }
 
 #[test]
@@ -18,15 +29,32 @@ fn govee_discovery_and_razer_stream() {
     assert_eq!(found.len(), 1);
     assert_eq!(found[0].model, "H705A");
 
-    let mut d = dev("govee", light.addr.to_string(), vec![Capability::Segments { n: 3 }], serde_json::json!({"mode": "razer"}));
+    let mut d = dev(
+        "govee",
+        light.addr.to_string(),
+        vec![Capability::Segments { n: 3 }],
+        serde_json::json!({"mode": "razer"}),
+    );
     d.address = light.addr.to_string();
     let mut g = marquee_drivers::govee::GoveeDriver::new().unwrap();
-    g.apply(&d, &OutputCommand::Frame { cells: vec![Rgb::new(255, 0, 0), Rgb::new(0, 255, 0), Rgb::new(0, 0, 255)] }).unwrap();
+    g.apply(
+        &d,
+        &OutputCommand::Frame {
+            cells: vec![
+                Rgb::new(255, 0, 0),
+                Rgb::new(0, 255, 0),
+                Rgb::new(0, 0, 255),
+            ],
+        },
+    )
+    .unwrap();
     let pkts = light.wait_for(4, Duration::from_secs(2));
     // scan, turn, razer enable, razer frame
     let last: serde_json::Value = serde_json::from_slice(pkts.last().unwrap()).unwrap();
     assert_eq!(last["msg"]["cmd"], "razer");
-    let raw = base64::engine::general_purpose::STANDARD.decode(last["msg"]["data"]["pt"].as_str().unwrap()).unwrap();
+    let raw = base64::engine::general_purpose::STANDARD
+        .decode(last["msg"]["data"]["pt"].as_str().unwrap())
+        .unwrap();
     assert_eq!(&raw[3..9], &[0xB0, 0x00, 0x03, 255, 0, 0]);
 }
 
@@ -37,9 +65,21 @@ fn lifx_discovery_and_multizone() {
     assert_eq!(found.len(), 1);
     assert_eq!(found[0].id, "d0:73:d5:01:02:03");
 
-    let d = dev("lifx", bulb.addr.to_string(), vec![Capability::Segments { n: 16 }], serde_json::json!({"mac": "d0:73:d5:01:02:03"}));
+    let d = dev(
+        "lifx",
+        bulb.addr.to_string(),
+        vec![Capability::Segments { n: 16 }],
+        serde_json::json!({"mac": "d0:73:d5:01:02:03"}),
+    );
     let mut l = marquee_drivers::lifx::LifxDriver::new().unwrap();
-    l.apply(&d, &OutputCommand::Keyframe { cells: vec![Rgb::WHITE; 16], transition_ms: 500 }).unwrap();
+    l.apply(
+        &d,
+        &OutputCommand::Keyframe {
+            cells: vec![Rgb::WHITE; 16],
+            transition_ms: 500,
+        },
+    )
+    .unwrap();
     let pkts = bulb.wait_for(2, Duration::from_secs(2));
     let (ty, target) = proto::lifx::parse_header(pkts.last().unwrap()).unwrap();
     assert_eq!(ty, proto::lifx::SET_EXTENDED_COLOR_ZONES);
@@ -49,9 +89,23 @@ fn lifx_discovery_and_multizone() {
 #[test]
 fn ddp_and_wled_reach_the_wire() {
     let cap = sim::UdpCapture::bind("127.0.0.1:0").unwrap();
-    let d = dev("ddp", cap.addr.to_string(), vec![Capability::Pixels { n: 600, order: "GRB".into() }], serde_json::Value::Null);
+    let d = dev(
+        "ddp",
+        cap.addr.to_string(),
+        vec![Capability::Pixels {
+            n: 600,
+            order: "GRB".into(),
+        }],
+        serde_json::Value::Null,
+    );
     let mut ddp = marquee_drivers::stream::DdpDriver::new().unwrap();
-    ddp.apply(&d, &OutputCommand::Frame { cells: vec![Rgb::new(1, 2, 3); 600] }).unwrap();
+    ddp.apply(
+        &d,
+        &OutputCommand::Frame {
+            cells: vec![Rgb::new(1, 2, 3); 600],
+        },
+    )
+    .unwrap();
     let p = cap.wait_for(2, Duration::from_secs(2));
     assert_eq!(p.len(), 2);
     assert_eq!(&p[0][10..13], &[2, 1, 3], "GRB order applied");

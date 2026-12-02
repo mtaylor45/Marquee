@@ -79,15 +79,31 @@ pub fn router(state: AppState) -> Router {
         .route("/mcp", post(mcp))
         .route("/ws", get(ws))
         .layer(middleware::from_fn_with_state(state.clone(), auth));
-    Router::new().route("/api/health", get(|| async { Json(json!({"ok": true, "version": env!("CARGO_PKG_VERSION")})) })).merge(api).with_state(state)
+    Router::new()
+        .route(
+            "/api/health",
+            get(|| async { Json(json!({"ok": true, "version": env!("CARGO_PKG_VERSION")})) }),
+        )
+        .merge(api)
+        .with_state(state)
 }
 
-async fn auth(State(s): State<AppState>, Query(q): Query<BTreeMap<String, String>>, headers: HeaderMap, req: Request, next: Next) -> Response {
+async fn auth(
+    State(s): State<AppState>,
+    Query(q): Query<BTreeMap<String, String>>,
+    headers: HeaderMap,
+    req: Request,
+    next: Next,
+) -> Response {
     if let Some(tok) = &s.token {
-        let bearer = headers.get(header::AUTHORIZATION).and_then(|v| v.to_str().ok()).and_then(|v| v.strip_prefix("Bearer "));
+        let bearer = headers
+            .get(header::AUTHORIZATION)
+            .and_then(|v| v.to_str().ok())
+            .and_then(|v| v.strip_prefix("Bearer "));
         let ok = bearer == Some(tok.as_str()) || q.get("token") == Some(tok);
         if !ok {
-            return ApiError(StatusCode::UNAUTHORIZED, "missing or invalid token".into()).into_response();
+            return ApiError(StatusCode::UNAUTHORIZED, "missing or invalid token".into())
+                .into_response();
         }
     }
     next.run(req).await
@@ -120,7 +136,9 @@ fn default_timeout() -> u64 {
 async fn discover(State(s): State<AppState>, Json(r): Json<DiscoverReq>) -> R<Json<Value>> {
     let t = Duration::from_millis(r.timeout_ms.min(10_000));
     let found = tokio::task::spawn_blocking(move || {
-        let mut f = marquee_drivers::discovery::govee(t, None, marquee_drivers::proto::govee::REPLY_PORT).unwrap_or_default();
+        let mut f =
+            marquee_drivers::discovery::govee(t, None, marquee_drivers::proto::govee::REPLY_PORT)
+                .unwrap_or_default();
         f.extend(marquee_drivers::discovery::lifx(t, None).unwrap_or_default());
         f
     })
@@ -142,19 +160,44 @@ struct TestReq {
     color: Option<String>,
 }
 
-async fn test_device(State(s): State<AppState>, Path(id): Path<String>, Json(r): Json<TestReq>) -> R<Json<Value>> {
+async fn test_device(
+    State(s): State<AppState>,
+    Path(id): Path<String>,
+    Json(r): Json<TestReq>,
+) -> R<Json<Value>> {
     let devices = s.project.devices()?;
-    let d = devices.iter().find(|d| d.id == id).ok_or_else(|| ApiError(StatusCode::NOT_FOUND, "no such device".into()))?;
-    let c = r.color.as_deref().and_then(Rgb::from_hex).unwrap_or(Rgb::WHITE);
-    let t = direct(&s, devices.clone(), &d.id, OutputCommand::Frame { cells: vec![c; d.cells() as usize] }).await?;
+    let d = devices
+        .iter()
+        .find(|d| d.id == id)
+        .ok_or_else(|| ApiError(StatusCode::NOT_FOUND, "no such device".into()))?;
+    let c = r
+        .color
+        .as_deref()
+        .and_then(Rgb::from_hex)
+        .unwrap_or(Rgb::WHITE);
+    let t = direct(
+        &s,
+        devices.clone(),
+        &d.id,
+        OutputCommand::Frame {
+            cells: vec![c; d.cells() as usize],
+        },
+    )
+    .await?;
     Ok(Json(json!({"sent_at_ms": t})))
 }
 
 async fn direct(s: &AppState, devices: Vec<Device>, id: &str, cmd: OutputCommand) -> R<f64> {
     let (tx, rx) = std::sync::mpsc::channel();
-    s.engine.send(Cmd::Direct { devices, device: id.into(), cmd, reply: tx });
+    s.engine.send(Cmd::Direct {
+        devices,
+        device: id.into(),
+        cmd,
+        reply: tx,
+    });
     let r = tokio::task::spawn_blocking(move || rx.recv_timeout(Duration::from_secs(5))).await?;
-    r.map_err(|e| ApiError(StatusCode::GATEWAY_TIMEOUT, e.to_string()))?.map_err(|e| ApiError(StatusCode::BAD_GATEWAY, e))
+    r.map_err(|e| ApiError(StatusCode::GATEWAY_TIMEOUT, e.to_string()))?
+        .map_err(|e| ApiError(StatusCode::BAD_GATEWAY, e))
 }
 
 async fn get_layout(State(s): State<AppState>) -> R<Json<Layout>> {
@@ -167,7 +210,11 @@ async fn put_layout(State(s): State<AppState>, Json(l): Json<Layout>) -> R<Json<
 async fn get_settings(State(s): State<AppState>) -> R<Json<Settings>> {
     let mut st = s.project.settings()?;
     if let Some(m) = st.music_assistant.as_mut() {
-        m.token = if m.token.is_empty() { String::new() } else { "********".into() };
+        m.token = if m.token.is_empty() {
+            String::new()
+        } else {
+            "********".into()
+        };
     }
     Ok(Json(st))
 }
@@ -182,20 +229,30 @@ async fn put_settings(State(s): State<AppState>, Json(mut new): Json<Settings>) 
     Ok(Json(json!({"saved": true})))
 }
 async fn effects() -> Json<Value> {
-    Json(json!({"effects": marquee_render::effects::EFFECTS, "flashing": marquee_render::effects::FLASHING}))
+    Json(
+        json!({"effects": marquee_render::effects::EFFECTS, "flashing": marquee_render::effects::FLASHING}),
+    )
 }
 async fn list_sequences(State(s): State<AppState>) -> R<Json<Vec<String>>> {
     Ok(Json(s.project.sequence_names()?))
 }
 async fn get_sequence(State(s): State<AppState>, Path(n): Path<String>) -> R<Json<Sequence>> {
-    s.project.sequence(&n).map(Json).map_err(|e| ApiError(StatusCode::NOT_FOUND, e.to_string()))
+    s.project
+        .sequence(&n)
+        .map(Json)
+        .map_err(|e| ApiError(StatusCode::NOT_FOUND, e.to_string()))
 }
 
 /// Saving from the editor: any effect whose content changed vs. the stored
 /// copy is flipped to `locked` (human edits are sacred).
-async fn put_sequence(State(s): State<AppState>, Path(n): Path<String>, Json(mut seq): Json<Sequence>) -> R<Json<Value>> {
+async fn put_sequence(
+    State(s): State<AppState>,
+    Path(n): Path<String>,
+    Json(mut seq): Json<Sequence>,
+) -> R<Json<Value>> {
     if let Ok(old) = s.project.sequence(&n) {
-        let before: BTreeMap<&str, &marquee_model::EffectInstance> = old.effects().map(|e| (e.id.as_str(), e)).collect();
+        let before: BTreeMap<&str, &marquee_model::EffectInstance> =
+            old.effects().map(|e| (e.id.as_str(), e)).collect();
         for l in seq.layers.iter_mut() {
             for e in l.effects.iter_mut() {
                 match before.get(e.id.as_str()) {
@@ -217,7 +274,10 @@ async fn put_sequence(State(s): State<AppState>, Path(n): Path<String>, Json(mut
 }
 
 fn degrade_opts(st: &Settings) -> DegradeOptions {
-    DegradeOptions { strobe: StrobePolicy::with_cap(st.strobe_cap_hz), ..Default::default() }
+    DegradeOptions {
+        strobe: StrobePolicy::with_cap(st.strobe_cap_hz),
+        ..Default::default()
+    }
 }
 
 /// The per-device "what this light will actually do" lanes.
@@ -249,7 +309,11 @@ struct FseqQuery {
     version: Option<u8>,
 }
 
-async fn export_fseq(State(s): State<AppState>, Path(n): Path<String>, Query(q): Query<FseqQuery>) -> R<Response> {
+async fn export_fseq(
+    State(s): State<AppState>,
+    Path(n): Path<String>,
+    Query(q): Query<FseqQuery>,
+) -> R<Response> {
     let p = s.project.clone();
     let bytes = tokio::task::spawn_blocking(move || -> anyhow::Result<Vec<u8>> {
         let seq = p.sequence(&n)?;
@@ -261,8 +325,16 @@ async fn export_fseq(State(s): State<AppState>, Path(n): Path<String>, Query(q):
             Some("zlib") => Compression::Zlib,
             _ => Compression::Zstd,
         };
-        let v = if q.version == Some(1) { Version::V1 } else { Version::V2 };
-        let c = if v == Version::V1 { Compression::None } else { c };
+        let v = if q.version == Some(1) {
+            Version::V1
+        } else {
+            Version::V2
+        };
+        let c = if v == Version::V1 {
+            Compression::None
+        } else {
+            c
+        };
         let b = f.to_bytes(v, c)?;
         crate::project::atomic_write(&p.render_dir(&n)?.join("all.fseq"), &b)?;
         Ok(b)
@@ -273,13 +345,33 @@ async fn export_fseq(State(s): State<AppState>, Path(n): Path<String>, Query(q):
 
 async fn export_xsq(State(s): State<AppState>, Path(n): Path<String>) -> R<Response> {
     let seq = s.project.sequence(&n)?;
-    let names = s.project.layout()?.fixtures.iter().map(|f| (f.id.clone(), f.name.clone())).collect();
+    let names = s
+        .project
+        .layout()?
+        .fixtures
+        .iter()
+        .map(|f| (f.id.clone(), f.name.clone()))
+        .collect();
     let (xml, report) = marquee_interop::xsq::export(&seq, &names);
     let notes = serde_json::to_string(&report.notes)?;
-    Ok(([(header::CONTENT_TYPE, "application/xml".to_string()), (header::HeaderName::from_static("x-marquee-lossiness"), notes)], xml).into_response())
+    Ok((
+        [
+            (header::CONTENT_TYPE, "application/xml".to_string()),
+            (
+                header::HeaderName::from_static("x-marquee-lossiness"),
+                notes,
+            ),
+        ],
+        xml,
+    )
+        .into_response())
 }
 
-async fn import_xsq(State(s): State<AppState>, Path(n): Path<String>, body: String) -> R<Json<Value>> {
+async fn import_xsq(
+    State(s): State<AppState>,
+    Path(n): Path<String>,
+    body: String,
+) -> R<Json<Value>> {
     let (seq, report) = marquee_interop::xsq::import(&body)?;
     s.project.save_sequence(&n, &seq)?;
     Ok(Json(json!({"saved": n, "lossiness": report.notes})))
@@ -295,7 +387,9 @@ async fn import_rgbeffects(State(s): State<AppState>, body: String) -> R<Json<Va
     }
     s.project.save_layout(&i.layout)?;
     s.project.save_devices(&devices)?;
-    Ok(Json(json!({"fixtures": i.layout.fixtures.len(), "lossiness": i.report.notes})))
+    Ok(Json(
+        json!({"fixtures": i.layout.fixtures.len(), "lossiness": i.report.notes}),
+    ))
 }
 
 async fn get_playlists(State(s): State<AppState>) -> R<Json<Vec<Playlist>>> {
@@ -326,11 +420,27 @@ pub struct PlayReq {
 pub fn start_sequence(project: &Project, engine: &Engine, r: &PlayReq) -> anyhow::Result<()> {
     let mut seq = project.sequence(&r.sequence)?;
     apply_master(&mut seq, project.settings()?.master_brightness);
-    let devices: Vec<Device> = project.devices()?.into_iter().filter(|d| d.enabled).collect();
+    let devices: Vec<Device> = project
+        .devices()?
+        .into_iter()
+        .filter(|d| d.enabled)
+        .collect();
     let st = project.settings()?;
     let show = render_show(&project.layout()?, &devices, &seq, &degrade_opts(&st));
-    let latency = r.player.as_ref().and_then(|p| st.audio_latency_ms.get(p)).copied().unwrap_or(0.0);
-    engine.send(Cmd::Play { name: r.sequence.clone(), show, devices, from_ms: r.from_ms, audio_latency_ms: latency, bridge_rates: st.bridge_rates });
+    let latency = r
+        .player
+        .as_ref()
+        .and_then(|p| st.audio_latency_ms.get(p))
+        .copied()
+        .unwrap_or(0.0);
+    engine.send(Cmd::Play {
+        name: r.sequence.clone(),
+        show,
+        devices,
+        from_ms: r.from_ms,
+        audio_latency_ms: latency,
+        bridge_rates: st.bridge_rates,
+    });
     Ok(())
 }
 
@@ -340,7 +450,10 @@ pub fn apply_master(seq: &mut Sequence, k: f32) {
     if (k - 1.0).abs() < f32::EPSILON {
         return;
     }
-    let mut curve = seq.master.clone().unwrap_or_else(|| marquee_model::ValueCurve::constant(1.0));
+    let mut curve = seq
+        .master
+        .clone()
+        .unwrap_or_else(|| marquee_model::ValueCurve::constant(1.0));
     for p in curve.points.iter_mut() {
         p.y *= k;
     }
@@ -384,9 +497,24 @@ fn on() -> String {
 /// The phone (clock-synced over /ws) reports `t_seen − t_sent`.
 async fn calibrate_step(State(s): State<AppState>, Json(r): Json<StepReq>) -> R<Json<Value>> {
     let devices = s.project.devices()?;
-    let d = devices.iter().find(|d| d.id == r.device).ok_or_else(|| ApiError(StatusCode::NOT_FOUND, "no such device".into()))?;
-    let c = if r.state == "on" { Rgb::WHITE } else { Rgb::BLACK };
-    let t = direct(&s, devices.clone(), &d.id, OutputCommand::Frame { cells: vec![c; d.cells() as usize] }).await?;
+    let d = devices
+        .iter()
+        .find(|d| d.id == r.device)
+        .ok_or_else(|| ApiError(StatusCode::NOT_FOUND, "no such device".into()))?;
+    let c = if r.state == "on" {
+        Rgb::WHITE
+    } else {
+        Rgb::BLACK
+    };
+    let t = direct(
+        &s,
+        devices.clone(),
+        &d.id,
+        OutputCommand::Frame {
+            cells: vec![c; d.cells() as usize],
+        },
+    )
+    .await?;
     Ok(Json(json!({"sent_at_ms": t})))
 }
 
@@ -398,15 +526,25 @@ struct ResultReq {
 
 /// Store a calibration result: median → latency, p95 spread → jitter.
 async fn calibrate_result(State(s): State<AppState>, Json(r): Json<ResultReq>) -> R<Json<Value>> {
-    let mut v: Vec<f64> = r.samples_ms.into_iter().filter(|x| x.is_finite() && *x >= 0.0 && *x < 10_000.0).collect();
+    let mut v: Vec<f64> = r
+        .samples_ms
+        .into_iter()
+        .filter(|x| x.is_finite() && *x >= 0.0 && *x < 10_000.0)
+        .collect();
     if v.len() < 3 {
-        return Err(ApiError(StatusCode::BAD_REQUEST, "need at least 3 valid samples".into()));
+        return Err(ApiError(
+            StatusCode::BAD_REQUEST,
+            "need at least 3 valid samples".into(),
+        ));
     }
     v.sort_by(|a, b| a.partial_cmp(b).unwrap());
     let median = v[v.len() / 2];
     let p95 = v[((v.len() as f64 * 0.95).ceil() as usize).min(v.len()) - 1];
     let mut devices = s.project.devices()?;
-    let d = devices.iter_mut().find(|d| d.id == r.device).ok_or_else(|| ApiError(StatusCode::NOT_FOUND, "no such device".into()))?;
+    let d = devices
+        .iter_mut()
+        .find(|d| d.id == r.device)
+        .ok_or_else(|| ApiError(StatusCode::NOT_FOUND, "no such device".into()))?;
     d.timing.transport_latency_ms = median as f32;
     d.timing.device_response_ms = 0.0;
     d.timing.jitter_ms_p95 = (p95 - median) as f32;
@@ -426,8 +564,15 @@ async fn mcp(State(s): State<AppState>, Json(req): Json<Value>) -> Response {
     let p = s.project.clone();
     let out = tokio::task::spawn_blocking(move || {
         if let Some(batch) = req.as_array() {
-            let v: Vec<Value> = batch.iter().filter_map(|r| crate::mcp::handle(&p, r)).collect();
-            if v.is_empty() { None } else { Some(Value::Array(v)) }
+            let v: Vec<Value> = batch
+                .iter()
+                .filter_map(|r| crate::mcp::handle(&p, r))
+                .collect();
+            if v.is_empty() {
+                None
+            } else {
+                Some(Value::Array(v))
+            }
         } else {
             crate::mcp::handle(&p, &req)
         }
@@ -493,14 +638,27 @@ fn http_body(raw: &str) -> &str {
 async fn hue_pair(Json(r): Json<HueReq>) -> R<Json<Value>> {
     #[cfg(feature = "hue")]
     {
-        let raw = tokio::task::spawn_blocking(move || marquee_drivers::hue::dtls::https(&r.bridge, "POST", "/api", "", r#"{"devicetype":"marquee#server","generateclientkey":true}"#)).await??;
-        let v: Value = serde_json::from_str(http_body(&raw).trim()).map_err(|e| ApiError(StatusCode::BAD_GATEWAY, e.to_string()))?;
+        let raw = tokio::task::spawn_blocking(move || {
+            marquee_drivers::hue::dtls::https(
+                &r.bridge,
+                "POST",
+                "/api",
+                "",
+                r#"{"devicetype":"marquee#server","generateclientkey":true}"#,
+            )
+        })
+        .await??;
+        let v: Value = serde_json::from_str(http_body(&raw).trim())
+            .map_err(|e| ApiError(StatusCode::BAD_GATEWAY, e.to_string()))?;
         Ok(Json(v))
     }
     #[cfg(not(feature = "hue"))]
     {
         let _ = (r, http_body(""));
-        Err(ApiError(StatusCode::NOT_IMPLEMENTED, "built without hue support".into()))
+        Err(ApiError(
+            StatusCode::NOT_IMPLEMENTED,
+            "built without hue support".into(),
+        ))
     }
 }
 
@@ -509,14 +667,27 @@ async fn hue_areas(Json(r): Json<HueReq>) -> R<Json<Value>> {
     #[cfg(feature = "hue")]
     {
         let key = r.application_id.clone().unwrap_or_default();
-        let raw = tokio::task::spawn_blocking(move || marquee_drivers::hue::dtls::https(&r.bridge, "GET", "/clip/v2/resource/entertainment_configuration", &key, "")).await??;
-        let v: Value = serde_json::from_str(http_body(&raw).trim()).map_err(|e| ApiError(StatusCode::BAD_GATEWAY, e.to_string()))?;
+        let raw = tokio::task::spawn_blocking(move || {
+            marquee_drivers::hue::dtls::https(
+                &r.bridge,
+                "GET",
+                "/clip/v2/resource/entertainment_configuration",
+                &key,
+                "",
+            )
+        })
+        .await??;
+        let v: Value = serde_json::from_str(http_body(&raw).trim())
+            .map_err(|e| ApiError(StatusCode::BAD_GATEWAY, e.to_string()))?;
         Ok(Json(v))
     }
     #[cfg(not(feature = "hue"))]
     {
         let _ = r;
-        Err(ApiError(StatusCode::NOT_IMPLEMENTED, "built without hue support".into()))
+        Err(ApiError(
+            StatusCode::NOT_IMPLEMENTED,
+            "built without hue support".into(),
+        ))
     }
 }
 
@@ -537,12 +708,22 @@ async fn analyze(State(s): State<AppState>, Json(r): Json<AnalyzeReq>) -> R<Json
         return Err(ApiError(StatusCode::BAD_REQUEST, "invalid name".into()));
     }
     if !s.project.root.join("audio").join(&r.audio).exists() {
-        return Err(ApiError(StatusCode::NOT_FOUND, format!("audio/{} not found", r.audio)));
+        return Err(ApiError(
+            StatusCode::NOT_FOUND,
+            format!("audio/{} not found", r.audio),
+        ));
     }
     let q = s.project.root.join("analysis").join("queue");
     std::fs::create_dir_all(&q)?;
-    let job = format!("{}-{}", chrono::Utc::now().timestamp_millis(), r.sequence.replace(' ', "_"));
-    crate::project::atomic_write(&q.join(format!("{job}.json")), serde_json::to_string(&r)?.as_bytes())?;
+    let job = format!(
+        "{}-{}",
+        chrono::Utc::now().timestamp_millis(),
+        r.sequence.replace(' ', "_")
+    );
+    crate::project::atomic_write(
+        &q.join(format!("{job}.json")),
+        serde_json::to_string(&r)?.as_bytes(),
+    )?;
     Ok(Json(json!({"job": job})))
 }
 

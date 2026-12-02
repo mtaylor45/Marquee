@@ -23,11 +23,23 @@ pub fn default_profile(driver: &str, mode: Option<&str>) -> (Tier, TimingProfile
         ("govee", Some("ptreal")) => (Tier::T2, TimingProfile::estimate(6.0, 60.0)),
         ("govee", _) => (Tier::T2, TimingProfile::estimate(10.0, 40.0)),
         // LIFX: max recommended 20 msgs/s per device; keep headroom.
-        ("lifx", _) => (Tier::T2, TimingProfile::estimate(15.0, 30.0).with_transition(0, 60_000)),
+        ("lifx", _) => (
+            Tier::T2,
+            TimingProfile::estimate(15.0, 30.0).with_transition(0, 60_000),
+        ),
         ("nanoleaf", _) => (Tier::T2, TimingProfile::estimate(10.0, 100.0)),
-        ("hue-rest", _) => (Tier::T3, TimingProfile::estimate(2.0, 300.0).with_transition(100, 60_000)),
-        ("zigbee", _) | ("ha-entity", _) => (Tier::T3, TimingProfile::estimate(1.0, 400.0).with_transition(100, 60_000)),
-        ("plugin:leap", _) => (Tier::T4, TimingProfile::estimate(0.5, 1500.0).with_transition(0, 60_000)),
+        ("hue-rest", _) => (
+            Tier::T3,
+            TimingProfile::estimate(2.0, 300.0).with_transition(100, 60_000),
+        ),
+        ("zigbee", _) | ("ha-entity", _) => (
+            Tier::T3,
+            TimingProfile::estimate(1.0, 400.0).with_transition(100, 60_000),
+        ),
+        ("plugin:leap", _) => (
+            Tier::T4,
+            TimingProfile::estimate(0.5, 1500.0).with_transition(0, 60_000),
+        ),
         ("plugin:lumitunes", _) => (Tier::T4, TimingProfile::estimate(0.5, 300.0)),
         _ => (Tier::T3, TimingProfile::estimate(1.0, 500.0)),
     }
@@ -44,7 +56,11 @@ pub struct Found {
 
 impl Found {
     pub fn into_device(self) -> Device {
-        let mode = if self.driver == "govee" { Some("colorwc") } else { None };
+        let mode = if self.driver == "govee" {
+            Some("colorwc")
+        } else {
+            None
+        };
         let (tier, timing) = default_profile(&self.driver, mode);
         Device {
             id: self.id.clone(),
@@ -56,7 +72,11 @@ impl Found {
             timing,
             model: Some(self.model),
             enabled: true,
-            config: if let Some(m) = mode { serde_json::json!({ "mode": m }) } else { serde_json::json!({ "mac": self.id }) },
+            config: if let Some(m) = mode {
+                serde_json::json!({ "mode": m })
+            } else {
+                serde_json::json!({ "mac": self.id })
+            },
         }
     }
 }
@@ -74,16 +94,29 @@ pub fn govee(timeout: Duration, target: Option<SocketAddr>, reply_port: u16) -> 
     let mut buf = [0u8; 4096];
     while let Some(left) = deadline.checked_duration_since(Instant::now()) {
         rx.set_read_timeout(Some(left.max(Duration::from_millis(1))))?;
-        let Ok((n, from)) = rx.recv_from(&mut buf) else { break };
-        let Ok(v) = serde_json::from_slice::<serde_json::Value>(&buf[..n]) else { continue };
+        let Ok((n, from)) = rx.recv_from(&mut buf) else {
+            break;
+        };
+        let Ok(v) = serde_json::from_slice::<serde_json::Value>(&buf[..n]) else {
+            continue;
+        };
         let d = &v["msg"]["data"];
         if v["msg"]["cmd"] != "scan" {
             continue;
         }
-        let ip = d["ip"].as_str().map(String::from).unwrap_or_else(|| from.ip().to_string());
+        let ip = d["ip"]
+            .as_str()
+            .map(String::from)
+            .unwrap_or_else(|| from.ip().to_string());
         let id = d["device"].as_str().unwrap_or(&ip).to_string();
         let model = d["sku"].as_str().unwrap_or("unknown").to_string();
-        found.entry(id.clone()).or_insert(Found { driver: "govee".into(), id, address: ip, name: format!("Govee {model}"), model });
+        found.entry(id.clone()).or_insert(Found {
+            driver: "govee".into(),
+            id,
+            address: ip,
+            name: format!("Govee {model}"),
+            model,
+        });
     }
     Ok(found.into_values().collect())
 }
@@ -99,14 +132,32 @@ pub fn lifx(timeout: Duration, target: Option<SocketAddr>) -> Result<Vec<Found>>
     let mut buf = [0u8; 1024];
     while let Some(left) = deadline.checked_duration_since(Instant::now()) {
         s.set_read_timeout(Some(left.max(Duration::from_millis(1))))?;
-        let Ok((n, from)) = s.recv_from(&mut buf) else { break };
-        let Some((ty, target)) = l::parse_header(&buf[..n]) else { continue };
+        let Ok((n, from)) = s.recv_from(&mut buf) else {
+            break;
+        };
+        let Some((ty, target)) = l::parse_header(&buf[..n]) else {
+            continue;
+        };
         if ty != l::STATE_SERVICE {
             continue;
         }
-        let mac = target.to_le_bytes()[..6].iter().map(|b| format!("{b:02x}")).collect::<Vec<_>>().join(":");
-        let addr = if from.port() == l::PORT { from.ip().to_string() } else { from.to_string() };
-        found.entry(mac.clone()).or_insert(Found { driver: "lifx".into(), id: mac.clone(), address: addr, model: "lifx".into(), name: format!("LIFX {}", &mac[9..]) });
+        let mac = target.to_le_bytes()[..6]
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect::<Vec<_>>()
+            .join(":");
+        let addr = if from.port() == l::PORT {
+            from.ip().to_string()
+        } else {
+            from.to_string()
+        };
+        found.entry(mac.clone()).or_insert(Found {
+            driver: "lifx".into(),
+            id: mac.clone(),
+            address: addr,
+            model: "lifx".into(),
+            name: format!("LIFX {}", &mac[9..]),
+        });
     }
     Ok(found.into_values().collect())
 }

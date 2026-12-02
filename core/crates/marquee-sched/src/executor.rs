@@ -11,9 +11,18 @@ use crate::bucket::TokenBucket;
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum OutputCommand {
-    Frame { cells: Vec<Rgb> },
-    Keyframe { cells: Vec<Rgb>, transition_ms: u32 },
-    Cue { level: u8, preset: Option<u32>, color: Rgb },
+    Frame {
+        cells: Vec<Rgb>,
+    },
+    Keyframe {
+        cells: Vec<Rgb>,
+        transition_ms: u32,
+    },
+    Cue {
+        level: u8,
+        preset: Option<u32>,
+        color: Rgb,
+    },
     Blackout,
 }
 
@@ -70,7 +79,12 @@ pub fn plan_device(d: &Device, program: &DeviceProgram) -> Vec<PlannedSend> {
     let mut out: Vec<PlannedSend> = match program {
         DeviceProgram::Frames { frames } => frames
             .iter()
-            .map(|(t, c)| PlannedSend { device: d.id.clone(), show_ms: *t as f64, send_ms: *t as f64 - latency, cmd: OutputCommand::Frame { cells: c.clone() } })
+            .map(|(t, c)| PlannedSend {
+                device: d.id.clone(),
+                show_ms: *t as f64,
+                send_ms: *t as f64 - latency,
+                cmd: OutputCommand::Frame { cells: c.clone() },
+            })
             .collect(),
         DeviceProgram::Keyframes { keyframes } => keyframes
             .iter()
@@ -79,12 +93,24 @@ pub fn plan_device(d: &Device, program: &DeviceProgram) -> Vec<PlannedSend> {
                 show_ms: k.t_ms as f64,
                 // The native fade *ends* on the keyframe time.
                 send_ms: k.t_ms as f64 - k.transition_ms as f64 - latency,
-                cmd: OutputCommand::Keyframe { cells: k.cells.clone(), transition_ms: k.transition_ms },
+                cmd: OutputCommand::Keyframe {
+                    cells: k.cells.clone(),
+                    transition_ms: k.transition_ms,
+                },
             })
             .collect(),
         DeviceProgram::Cues { cues } => cues
             .iter()
-            .map(|c| PlannedSend { device: d.id.clone(), show_ms: c.t_ms as f64, send_ms: c.t_ms as f64 - latency, cmd: OutputCommand::Cue { level: c.level, preset: c.preset, color: c.color } })
+            .map(|c| PlannedSend {
+                device: d.id.clone(),
+                show_ms: c.t_ms as f64,
+                send_ms: c.t_ms as f64 - latency,
+                cmd: OutputCommand::Cue {
+                    level: c.level,
+                    preset: c.preset,
+                    color: c.color,
+                },
+            })
             .collect(),
     };
     out.sort_by(|a, b| a.send_ms.partial_cmp(&b.send_ms).unwrap());
@@ -93,10 +119,16 @@ pub fn plan_device(d: &Device, program: &DeviceProgram) -> Vec<PlannedSend> {
 
 impl Executor {
     /// `bridge_rates`: shared budgets, e.g. `{"hue-bridge-1": 10.0}`.
-    pub fn new(devices: &[Device], programs: &BTreeMap<String, DeviceProgram>, bridge_rates: &HashMap<String, f64>) -> Self {
+    pub fn new(
+        devices: &[Device],
+        programs: &BTreeMap<String, DeviceProgram>,
+        bridge_rates: &HashMap<String, f64>,
+    ) -> Self {
         let mut queues = BTreeMap::new();
         for d in devices.iter().filter(|d| d.enabled) {
-            let Some(p) = programs.get(&d.id) else { continue };
+            let Some(p) = programs.get(&d.id) else {
+                continue;
+            };
             queues.insert(
                 d.id.clone(),
                 DeviceQueue {
@@ -109,8 +141,17 @@ impl Executor {
                 },
             );
         }
-        let bridges = bridge_rates.iter().map(|(k, r)| (k.clone(), TokenBucket::new(*r, 1.0))).collect();
-        Self { queues, bridges, log: vec![], errors: vec![], keep_log: true }
+        let bridges = bridge_rates
+            .iter()
+            .map(|(k, r)| (k.clone(), TokenBucket::new(*r, 1.0)))
+            .collect();
+        Self {
+            queues,
+            bridges,
+            log: vec![],
+            errors: vec![],
+            keep_log: true,
+        }
     }
 
     pub fn set_logging(&mut self, on: bool) {
@@ -130,12 +171,20 @@ impl Executor {
     pub fn next_due_ms(&self) -> Option<f64> {
         self.queues
             .values()
-            .filter_map(|q| if q.pending.is_some() { Some(f64::MIN) } else { q.events.get(q.next).map(|e| e.send_ms) })
+            .filter_map(|q| {
+                if q.pending.is_some() {
+                    Some(f64::MIN)
+                } else {
+                    q.events.get(q.next).map(|e| e.send_ms)
+                }
+            })
             .min_by(|a, b| a.partial_cmp(b).unwrap())
     }
 
     pub fn finished(&self) -> bool {
-        self.queues.values().all(|q| q.pending.is_none() && q.next >= q.events.len())
+        self.queues
+            .values()
+            .all(|q| q.pending.is_none() && q.next >= q.events.len())
     }
 
     /// Advance to timeline position `now_ms`, sending whatever is due and allowed.
@@ -169,7 +218,13 @@ impl Executor {
                 self.errors.push((id.clone(), err));
             }
             if self.keep_log {
-                self.log.push(SendRecord { device: id.clone(), show_ms: p.show_ms, planned_ms: p.send_ms, actual_ms: now_ms, replaced: q.replaced });
+                self.log.push(SendRecord {
+                    device: id.clone(),
+                    show_ms: p.show_ms,
+                    planned_ms: p.send_ms,
+                    actual_ms: now_ms,
+                    replaced: q.replaced,
+                });
             }
             q.replaced = 0;
             q.pending = None;
@@ -206,11 +261,26 @@ mod tests {
     fn dev(id: &str, rate: f32, latency: f32, bridge: Option<&str>) -> Device {
         let mut t = TimingProfile::estimate(rate, latency);
         t.bridge_id = bridge.map(Into::into);
-        Device { id: id.into(), name: id.into(), driver: "sim".into(), address: "".into(), capabilities: vec![Capability::Rgb], tier: Tier::T2, timing: t, model: None, enabled: true, config: serde_json::Value::Null }
+        Device {
+            id: id.into(),
+            name: id.into(),
+            driver: "sim".into(),
+            address: "".into(),
+            capabilities: vec![Capability::Rgb],
+            tier: Tier::T2,
+            timing: t,
+            model: None,
+            enabled: true,
+            config: serde_json::Value::Null,
+        }
     }
 
     fn frames(n: u32, step: u32) -> DeviceProgram {
-        DeviceProgram::Frames { frames: (0..n).map(|i| (i * step, vec![Rgb::new(i as u8, 0, 0)])).collect() }
+        DeviceProgram::Frames {
+            frames: (0..n)
+                .map(|i| (i * step, vec![Rgb::new(i as u8, 0, 0)]))
+                .collect(),
+        }
     }
 
     fn run(ex: &mut Executor, until: f64, sink: &mut Rec) {
@@ -223,7 +293,10 @@ mod tests {
 
     #[test]
     fn sends_early_by_latency() {
-        let devices = vec![dev("slow", 50.0, 1500.0, None), dev("fast", 50.0, 10.0, None)];
+        let devices = vec![
+            dev("slow", 50.0, 1500.0, None),
+            dev("fast", 50.0, 10.0, None),
+        ];
         let mut progs = BTreeMap::new();
         progs.insert("slow".into(), frames(5, 100));
         progs.insert("fast".into(), frames(5, 100));
@@ -249,12 +322,19 @@ mod tests {
         assert!(s.0.len() <= 11, "{}", s.0.len());
         assert!(ex.log.iter().skip(1).all(|r| r.replaced >= 1));
         // Final state is the last frame.
-        assert_eq!(s.0.last().unwrap().1, OutputCommand::Frame { cells: vec![Rgb::new(39, 0, 0)] });
+        assert_eq!(
+            s.0.last().unwrap().1,
+            OutputCommand::Frame {
+                cells: vec![Rgb::new(39, 0, 0)]
+            }
+        );
     }
 
     #[test]
     fn shared_bridge_budget() {
-        let devices: Vec<_> = (0..4).map(|i| dev(&format!("hue{i}"), 10.0, 0.0, Some("bridge"))).collect();
+        let devices: Vec<_> = (0..4)
+            .map(|i| dev(&format!("hue{i}"), 10.0, 0.0, Some("bridge")))
+            .collect();
         let mut progs = BTreeMap::new();
         for d in &devices {
             progs.insert(d.id.clone(), frames(20, 50));
@@ -271,7 +351,16 @@ mod tests {
     fn keyframe_send_includes_transition() {
         let devices = [dev("z", 2.0, 100.0, None)];
         let mut progs: BTreeMap<String, DeviceProgram> = BTreeMap::new();
-        progs.insert("z".into(), DeviceProgram::Keyframes { keyframes: vec![Keyframe { t_ms: 2000, cells: vec![Rgb::WHITE], transition_ms: 1000 }] });
+        progs.insert(
+            "z".into(),
+            DeviceProgram::Keyframes {
+                keyframes: vec![Keyframe {
+                    t_ms: 2000,
+                    cells: vec![Rgb::WHITE],
+                    transition_ms: 1000,
+                }],
+            },
+        );
         let plan = plan_device(&devices[0], &progs["z"]);
         assert_eq!(plan[0].send_ms, 900.0);
     }
@@ -285,6 +374,11 @@ mod tests {
         ex.seek(550.0);
         let mut s = Rec::default();
         ex.tick(550.0, &mut s);
-        assert_eq!(s.0[0].1, OutputCommand::Frame { cells: vec![Rgb::new(5, 0, 0)] });
+        assert_eq!(
+            s.0[0].1,
+            OutputCommand::Frame {
+                cells: vec![Rgb::new(5, 0, 0)]
+            }
+        );
     }
 }

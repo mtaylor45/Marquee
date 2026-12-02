@@ -12,7 +12,9 @@ pub fn to_fseq(show: &RenderedShow, devices: &[Device], media: Option<&str>) -> 
     let step = show.frame_ms.clamp(1, 255) as u8;
     let mut f = Fseq::new(map.total, show.frame_count, step);
     for (id, start, count) in &map.entries {
-        let Some(series) = show.series.get(id) else { continue };
+        let Some(series) = show.series.get(id) else {
+            continue;
+        };
         for (fi, cells) in series.iter().enumerate() {
             let frame = f.frame_mut(fi as u32);
             for (ci, c) in cells.iter().enumerate() {
@@ -28,6 +30,9 @@ pub fn to_fseq(show: &RenderedShow, devices: &[Device], media: Option<&str>) -> 
     if let Some(m) = media {
         f.headers.push(VarHeader::media(m));
     }
-    f.headers.push(VarHeader::producer(concat!("Marquee ", env!("CARGO_PKG_VERSION"))));
+    f.headers.push(VarHeader::producer(concat!(
+        "Marquee ",
+        env!("CARGO_PKG_VERSION")
+    )));
     (f, map)
 }

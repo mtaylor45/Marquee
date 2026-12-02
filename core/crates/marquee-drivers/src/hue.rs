@@ -38,7 +38,10 @@ impl HueEntertainmentDriver {
 }
 
 pub(crate) fn cfg<'a>(d: &'a Device, key: &str) -> Result<&'a str> {
-    d.config.get(key).and_then(|v| v.as_str()).ok_or_else(|| DriverError::Config(format!("{}: missing config.{key}", d.id)))
+    d.config
+        .get(key)
+        .and_then(|v| v.as_str())
+        .ok_or_else(|| DriverError::Config(format!("{}: missing config.{key}", d.id)))
 }
 
 impl Driver for HueEntertainmentDriver {
@@ -48,7 +51,12 @@ impl Driver for HueEntertainmentDriver {
 
     #[cfg(feature = "hue-dtls")]
     fn open(&mut self, d: &Device) -> Result<()> {
-        let s = dtls::Session::start(cfg(d, "bridge")?, cfg(d, "application_id")?, cfg(d, "clientkey")?, cfg(d, "config_id")?)?;
+        let s = dtls::Session::start(
+            cfg(d, "bridge")?,
+            cfg(d, "application_id")?,
+            cfg(d, "clientkey")?,
+            cfg(d, "config_id")?,
+        )?;
         self.sessions.insert(d.id.clone(), s);
         Ok(())
     }
@@ -60,7 +68,11 @@ impl Driver for HueEntertainmentDriver {
 
     fn apply(&mut self, d: &Device, cmd: &OutputCommand) -> Result<()> {
         let cells = cells_of(d, cmd);
-        let channels: Vec<(u8, marquee_model::Rgb)> = cells.iter().enumerate().map(|(i, c)| (i as u8, *c)).collect();
+        let channels: Vec<(u8, marquee_model::Rgb)> = cells
+            .iter()
+            .enumerate()
+            .map(|(i, c)| (i as u8, *c))
+            .collect();
         self.seq = self.seq.wrapping_add(1);
         let msg = huestream::message(cfg(d, "config_id")?, self.seq, &channels);
         #[cfg(feature = "hue-dtls")]
@@ -124,13 +136,24 @@ pub mod dtls {
     /// Minimal HTTPS request to the bridge. Bridges use a self-signed
     /// certificate issued by the Hue CA; this skips verification on the LAN.
     // TODO(phase-1): pin the Signify root CA instead of disabling verification.
-    pub fn https(bridge: &str, method: &str, path: &str, app_key: &str, body: &str) -> Result<String> {
+    pub fn https(
+        bridge: &str,
+        method: &str,
+        path: &str,
+        app_key: &str,
+        body: &str,
+    ) -> Result<String> {
         let mut b = SslConnector::builder(SslMethod::tls()).map_err(ssl_err)?;
         b.set_verify(SslVerifyMode::NONE);
         let conn = b.build();
         let tcp = TcpStream::connect((bridge, 443))?;
         tcp.set_read_timeout(Some(Duration::from_secs(5)))?;
-        let mut s = conn.configure().map_err(ssl_err)?.verify_hostname(false).connect(bridge, tcp).map_err(ssl_err)?;
+        let mut s = conn
+            .configure()
+            .map_err(ssl_err)?
+            .verify_hostname(false)
+            .connect(bridge, tcp)
+            .map_err(ssl_err)?;
         let req = format!(
             "{method} {path} HTTP/1.1\r\nHost: {bridge}\r\nhue-application-key: {app_key}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
             body.len()
@@ -149,17 +172,27 @@ pub mod dtls {
     }
 
     impl Session {
-        pub fn start(bridge: &str, app_id: &str, clientkey_hex: &str, config_id: &str) -> Result<Self> {
+        pub fn start(
+            bridge: &str,
+            app_id: &str,
+            clientkey_hex: &str,
+            config_id: &str,
+        ) -> Result<Self> {
             let path = format!("/clip/v2/resource/entertainment_configuration/{config_id}");
             https(bridge, "PUT", &path, app_id, r#"{"action":"start"}"#)?;
 
             let key: Vec<u8> = (0..clientkey_hex.len())
                 .step_by(2)
-                .filter_map(|i| clientkey_hex.get(i..i + 2).and_then(|h| u8::from_str_radix(h, 16).ok()))
+                .filter_map(|i| {
+                    clientkey_hex
+                        .get(i..i + 2)
+                        .and_then(|h| u8::from_str_radix(h, 16).ok())
+                })
                 .collect();
             let identity = app_id.to_string();
             let mut b = SslConnector::builder(SslMethod::dtls()).map_err(ssl_err)?;
-            b.set_cipher_list("PSK-AES128-GCM-SHA256").map_err(ssl_err)?;
+            b.set_cipher_list("PSK-AES128-GCM-SHA256")
+                .map_err(ssl_err)?;
             b.set_verify(SslVerifyMode::NONE);
             b.set_psk_client_callback(move |_ssl, _hint, id_buf, psk_buf| {
                 let id = identity.as_bytes();
@@ -179,7 +212,12 @@ pub mod dtls {
             cfg.set_use_server_name_indication(false);
             cfg.set_verify_hostname(false);
             let stream = cfg.connect(bridge, UdpStream(sock)).map_err(ssl_err)?;
-            Ok(Self { stream, bridge: bridge.into(), app_id: app_id.into(), config_id: config_id.into() })
+            Ok(Self {
+                stream,
+                bridge: bridge.into(),
+                app_id: app_id.into(),
+                config_id: config_id.into(),
+            })
         }
 
         pub fn send(&mut self, msg: &[u8]) -> Result<()> {
@@ -189,8 +227,17 @@ pub mod dtls {
 
         pub fn stop(mut self) -> Result<()> {
             let _ = self.stream.shutdown();
-            let path = format!("/clip/v2/resource/entertainment_configuration/{}", self.config_id);
-            https(&self.bridge, "PUT", &path, &self.app_id, r#"{"action":"stop"}"#)?;
+            let path = format!(
+                "/clip/v2/resource/entertainment_configuration/{}",
+                self.config_id
+            );
+            https(
+                &self.bridge,
+                "PUT",
+                &path,
+                &self.app_id,
+                r#"{"action":"stop"}"#,
+            )?;
             Ok(())
         }
     }

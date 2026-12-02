@@ -37,7 +37,14 @@ impl Hsbk {
 }
 
 /// Header + payload. `target` 0 with tagged=true for broadcast.
-pub fn message(msg_type: u16, source: u32, target: u64, seq: u8, ack: bool, payload: &[u8]) -> Vec<u8> {
+pub fn message(
+    msg_type: u16,
+    source: u32,
+    target: u64,
+    seq: u8,
+    ack: bool,
+    payload: &[u8],
+) -> Vec<u8> {
     let size = 36 + payload.len();
     let tagged = target == 0;
     let mut p = Vec::with_capacity(size);
@@ -71,7 +78,13 @@ pub fn set_power(source: u32, target: u64, seq: u8, on: bool, duration_ms: u32) 
 }
 
 /// One message per 82 zones.
-pub fn set_extended_zones(source: u32, target: u64, seq: u8, zones: &[Hsbk], duration_ms: u32) -> Vec<Vec<u8>> {
+pub fn set_extended_zones(
+    source: u32,
+    target: u64,
+    seq: u8,
+    zones: &[Hsbk],
+    duration_ms: u32,
+) -> Vec<Vec<u8>> {
     zones
         .chunks(MAX_EXTENDED_ZONES)
         .enumerate()
@@ -82,7 +95,15 @@ pub fn set_extended_zones(source: u32, target: u64, seq: u8, zones: &[Hsbk], dur
             pl.extend_from_slice(&((i * MAX_EXTENDED_ZONES) as u16).to_le_bytes());
             pl.push(ch.len() as u8);
             for z in 0..MAX_EXTENDED_ZONES {
-                ch.get(z).copied().unwrap_or(Hsbk { h: 0, s: 0, b: 0, k: 3500 }).write(&mut pl);
+                ch.get(z)
+                    .copied()
+                    .unwrap_or(Hsbk {
+                        h: 0,
+                        s: 0,
+                        b: 0,
+                        k: 3500,
+                    })
+                    .write(&mut pl);
             }
             message(SET_EXTENDED_COLOR_ZONES, source, target, seq, false, &pl)
         })
@@ -105,7 +126,10 @@ pub fn parse_header(b: &[u8]) -> Option<(u16, u64)> {
 
 /// Target from a MAC string `d0:73:d5:01:02:03`.
 pub fn target_from_mac(mac: &str) -> Option<u64> {
-    let bytes: Vec<u8> = mac.split(':').filter_map(|h| u8::from_str_radix(h, 16).ok()).collect();
+    let bytes: Vec<u8> = mac
+        .split(':')
+        .filter_map(|h| u8::from_str_radix(h, 16).ok())
+        .collect();
     if bytes.len() != 6 {
         return None;
     }
@@ -130,7 +154,15 @@ mod tests {
     }
     #[test]
     fn extended_zones() {
-        let z = vec![Hsbk { h: 1, s: 2, b: 3, k: 3500 }; 100];
+        let z = vec![
+            Hsbk {
+                h: 1,
+                s: 2,
+                b: 3,
+                k: 3500
+            };
+            100
+        ];
         let m = set_extended_zones(1, 5, 0, &z, 0);
         assert_eq!(m.len(), 2);
         assert_eq!(m[0].len(), 36 + 8 + 82 * 8);

@@ -34,13 +34,22 @@ impl NowPlaying {
         let e = self.elapsed_s?;
         let base = self.elapsed_updated.unwrap_or(now_s);
         let playing = self.state.as_deref() == Some("playing");
-        Some((e + if playing { (now_s - base).max(0.0) } else { 0.0 }) * 1000.0)
+        Some(
+            (e + if playing {
+                (now_s - base).max(0.0)
+            } else {
+                0.0
+            }) * 1000.0,
+        )
     }
 }
 
 /// Normalise a `player_updated` / `queue_updated` payload.
 pub fn apply_event(np: &mut NowPlaying, data: &Value, want_player: Option<&str>) {
-    let pid = data.get("player_id").or_else(|| data.get("queue_id")).and_then(|v| v.as_str());
+    let pid = data
+        .get("player_id")
+        .or_else(|| data.get("queue_id"))
+        .and_then(|v| v.as_str());
     if let (Some(w), Some(p)) = (want_player, pid) {
         if w != p {
             return;
@@ -52,10 +61,21 @@ pub fn apply_event(np: &mut NowPlaying, data: &Value, want_player: Option<&str>)
     if let Some(s) = data.get("state").and_then(|v| v.as_str()) {
         np.state = Some(s.to_string());
     }
-    let media = data.get("current_media").or_else(|| data.get("current_item"));
+    let media = data
+        .get("current_media")
+        .or_else(|| data.get("current_item"));
     if let Some(m) = media.filter(|m| m.is_object()) {
-        np.uri = m.get("uri").and_then(|v| v.as_str()).map(String::from).or(np.uri.take());
-        np.title = m.get("title").or_else(|| m.get("name")).and_then(|v| v.as_str()).map(String::from).or(np.title.take());
+        np.uri = m
+            .get("uri")
+            .and_then(|v| v.as_str())
+            .map(String::from)
+            .or(np.uri.take());
+        np.title = m
+            .get("title")
+            .or_else(|| m.get("name"))
+            .and_then(|v| v.as_str())
+            .map(String::from)
+            .or(np.title.take());
         np.duration_s = m.get("duration").and_then(|v| v.as_f64()).or(np.duration_s);
         if let Some(e) = m.get("elapsed_time").and_then(|v| v.as_f64()) {
             np.elapsed_s = Some(e);
@@ -64,7 +84,9 @@ pub fn apply_event(np: &mut NowPlaying, data: &Value, want_player: Option<&str>)
     }
     if let Some(e) = data.get("elapsed_time").and_then(|v| v.as_f64()) {
         np.elapsed_s = Some(e);
-        np.elapsed_updated = data.get("elapsed_time_last_updated").and_then(|v| v.as_f64());
+        np.elapsed_updated = data
+            .get("elapsed_time_last_updated")
+            .and_then(|v| v.as_f64());
     }
 }
 
@@ -72,7 +94,14 @@ pub type Shared = Arc<Mutex<NowPlaying>>;
 
 /// Run forever with reconnect/backoff. When `follow` is true, position
 /// reports are fed to the engine clock.
-pub async fn run(url: String, token: String, player: Option<String>, np: Shared, engine: Engine, follow: bool) {
+pub async fn run(
+    url: String,
+    token: String,
+    player: Option<String>,
+    np: Shared,
+    engine: Engine,
+    follow: bool,
+) {
     let mut backoff = 1u64;
     loop {
         match session(&url, &token, player.as_deref(), &np, &engine, follow).await {
@@ -88,12 +117,25 @@ pub async fn run(url: String, token: String, player: Option<String>, np: Shared,
     }
 }
 
-async fn session(url: &str, token: &str, player: Option<&str>, np: &Shared, engine: &Engine, follow: bool) -> anyhow::Result<()> {
+async fn session(
+    url: &str,
+    token: &str,
+    player: Option<&str>,
+    np: &Shared,
+    engine: &Engine,
+    follow: bool,
+) -> anyhow::Result<()> {
     let (mut ws, _) = tokio_tungstenite::connect_async(url).await?;
     if !token.is_empty() {
-        ws.send(Message::Text(json!({"message_id": "auth", "command": "auth", "args": {"token": token}}).to_string())).await?;
+        ws.send(Message::Text(
+            json!({"message_id": "auth", "command": "auth", "args": {"token": token}}).to_string(),
+        ))
+        .await?;
     }
-    ws.send(Message::Text(json!({"message_id": "players", "command": "players/all", "args": {}}).to_string())).await?;
+    ws.send(Message::Text(
+        json!({"message_id": "players", "command": "players/all", "args": {}}).to_string(),
+    ))
+    .await?;
     {
         let mut g = np.lock().unwrap();
         g.connected = true;
@@ -101,11 +143,17 @@ async fn session(url: &str, token: &str, player: Option<&str>, np: &Shared, engi
     }
     while let Some(msg) = ws.next().await {
         let Message::Text(t) = msg? else { continue };
-        let Ok(v) = serde_json::from_str::<Value>(&t) else { continue };
+        let Ok(v) = serde_json::from_str::<Value>(&t) else {
+            continue;
+        };
         let mut g = np.lock().unwrap();
         if v.get("message_id").and_then(|m| m.as_str()) == Some("players") {
             if let Some(list) = v.get("result").and_then(|r| r.as_array()) {
-                let pick = list.iter().find(|p| player.map(|w| p["player_id"] == w).unwrap_or(p["state"] == "playing"));
+                let pick = list.iter().find(|p| {
+                    player
+                        .map(|w| p["player_id"] == w)
+                        .unwrap_or(p["state"] == "playing")
+                });
                 if let Some(p) = pick {
                     apply_event(&mut g, p, player);
                 }
@@ -113,17 +161,23 @@ async fn session(url: &str, token: &str, player: Option<&str>, np: &Shared, engi
             continue;
         }
         if let (Some(ev), Some(data)) = (v.get("event").and_then(|e| e.as_str()), v.get("data")) {
-            if matches!(ev, "player_updated" | "queue_updated" | "queue_time_updated") {
+            if matches!(
+                ev,
+                "player_updated" | "queue_updated" | "queue_time_updated"
+            ) {
                 if ev == "queue_time_updated" {
                     if let Some(e) = data.as_f64() {
                         g.elapsed_s = Some(e);
-                        g.elapsed_updated = Some(chrono::Utc::now().timestamp_millis() as f64 / 1000.0);
+                        g.elapsed_updated =
+                            Some(chrono::Utc::now().timestamp_millis() as f64 / 1000.0);
                     }
                 } else {
                     apply_event(&mut g, data, player);
                 }
                 if follow {
-                    if let Some(p) = g.position_ms(chrono::Utc::now().timestamp_millis() as f64 / 1000.0) {
+                    if let Some(p) =
+                        g.position_ms(chrono::Utc::now().timestamp_millis() as f64 / 1000.0)
+                    {
                         engine.send(Cmd::Position(p));
                     }
                 }
@@ -139,10 +193,18 @@ mod tests {
     #[test]
     fn event_normalisation_and_extrapolation() {
         let mut np = NowPlaying::default();
-        apply_event(&mut np, &json!({"player_id": "yard", "state": "playing", "current_media": {"uri": "file://a.flac", "title": "A", "duration": 180.0, "elapsed_time": 10.0, "elapsed_time_last_updated": 1000.0}}), None);
+        apply_event(
+            &mut np,
+            &json!({"player_id": "yard", "state": "playing", "current_media": {"uri": "file://a.flac", "title": "A", "duration": 180.0, "elapsed_time": 10.0, "elapsed_time_last_updated": 1000.0}}),
+            None,
+        );
         assert_eq!(np.uri.as_deref(), Some("file://a.flac"));
         assert_eq!(np.position_ms(1002.5), Some(12_500.0));
-        apply_event(&mut np, &json!({"player_id": "other", "state": "paused"}), Some("yard"));
+        apply_event(
+            &mut np,
+            &json!({"player_id": "other", "state": "paused"}),
+            Some("yard"),
+        );
         assert_eq!(np.state.as_deref(), Some("playing"));
     }
 }

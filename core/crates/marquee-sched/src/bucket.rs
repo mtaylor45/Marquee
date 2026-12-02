@@ -10,7 +10,12 @@ pub struct TokenBucket {
 impl TokenBucket {
     pub fn new(rate_hz: f64, burst: f64) -> Self {
         let burst = burst.max(1.0);
-        Self { rate_per_ms: rate_hz.max(0.0) / 1000.0, burst, tokens: burst, last_ms: f64::NAN }
+        Self {
+            rate_per_ms: rate_hz.max(0.0) / 1000.0,
+            burst,
+            tokens: burst,
+            last_ms: f64::NAN,
+        }
     }
 
     fn refill(&mut self, now_ms: f64) {

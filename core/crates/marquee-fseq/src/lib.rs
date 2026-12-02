@@ -104,7 +104,9 @@ impl VarHeader {
         Self { code: *b"sp", data }
     }
     pub fn text(&self) -> String {
-        String::from_utf8_lossy(&self.data).trim_end_matches('\0').to_string()
+        String::from_utf8_lossy(&self.data)
+            .trim_end_matches('\0')
+            .to_string()
     }
 }
 
@@ -157,7 +159,10 @@ impl Fseq {
         }
         for r in ranges {
             if r.start + r.count > self.channels || r.count == 0 {
-                return Err(FseqError::Arg(format!("range {}+{} outside {} channels", r.start, r.count, self.channels)));
+                return Err(FseqError::Arg(format!(
+                    "range {}+{} outside {} channels",
+                    r.start, r.count, self.channels
+                )));
             }
         }
         let stored: u32 = ranges.iter().map(|r| r.count).sum();
@@ -182,14 +187,22 @@ impl Fseq {
     ///
     /// For compressed output, frames are grouped into blocks of roughly
     /// `frames_per_block` (FPP-friendly: small first block for fast start).
-    pub fn write<W: Write>(&self, w: &mut W, version: Version, compression: Compression, level: i32) -> Result<()> {
+    pub fn write<W: Write>(
+        &self,
+        w: &mut W,
+        version: Version,
+        compression: Compression,
+        level: i32,
+    ) -> Result<()> {
         if self.data.len() != self.channels as usize * self.frames as usize {
             return Err(FseqError::Arg("data length != channels*frames".into()));
         }
         match version {
             Version::V1 => {
                 if compression != Compression::None || !self.sparse.is_empty() {
-                    return Err(FseqError::Arg("v1 supports neither compression nor sparse ranges".into()));
+                    return Err(FseqError::Arg(
+                        "v1 supports neither compression nor sparse ranges".into(),
+                    ));
                 }
                 self.write_v1(w)
             }
@@ -332,7 +345,15 @@ impl Fseq {
                     .get(data_off..data_off + total)
                     .ok_or_else(|| FseqError::Corrupt("v1 data truncated".into()))?
                     .to_vec();
-                Ok(Fseq { step_ms: step, channels, frames, data, headers, sparse: vec![], unique_id: 0 })
+                Ok(Fseq {
+                    step_ms: step,
+                    channels,
+                    frames,
+                    data,
+                    headers,
+                    sparse: vec![],
+                    unique_id: 0,
+                })
             }
             2 => {
                 if b.len() < 32 {
@@ -376,18 +397,32 @@ impl Fseq {
                             if len == 0 {
                                 continue; // writers may pad the index with empty blocks
                             }
-                            let chunk = b.get(off..off + len).ok_or_else(|| FseqError::Corrupt("block truncated".into()))?;
+                            let chunk = b
+                                .get(off..off + len)
+                                .ok_or_else(|| FseqError::Corrupt("block truncated".into()))?;
                             out.extend_from_slice(&decompress(comp, chunk)?);
                             off += len;
                         }
                         if out.len() != total {
-                            return Err(FseqError::Corrupt(format!("decompressed {} bytes, expected {}", out.len(), total)));
+                            return Err(FseqError::Corrupt(format!(
+                                "decompressed {} bytes, expected {}",
+                                out.len(),
+                                total
+                            )));
                         }
                         out
                     }
                 };
                 let _ = minor;
-                Ok(Fseq { step_ms: step, channels, frames, data, headers, sparse, unique_id })
+                Ok(Fseq {
+                    step_ms: step,
+                    channels,
+                    frames,
+                    data,
+                    headers,
+                    sparse,
+                    unique_id,
+                })
             }
             _ => Err(FseqError::Version(major, minor)),
         }
@@ -419,7 +454,10 @@ fn compress(c: Compression, data: &[u8], level: i32) -> Result<Vec<u8>> {
         Compression::None => data.to_vec(),
         Compression::Zstd => zstd::bulk::compress(data, level)?,
         Compression::Zlib => {
-            let mut e = flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::new(level.clamp(0, 9) as u32));
+            let mut e = flate2::write::ZlibEncoder::new(
+                Vec::new(),
+                flate2::Compression::new(level.clamp(0, 9) as u32),
+            );
             e.write_all(data)?;
             e.finish()?
         }
@@ -450,7 +488,10 @@ fn parse_var_headers(b: &[u8], start: usize, end: usize) -> Vec<VarHeader> {
         if len < 4 || p + len > end {
             break;
         }
-        out.push(VarHeader { code: [b[p + 2], b[p + 3]], data: b[p + 4..p + len].to_vec() });
+        out.push(VarHeader {
+            code: [b[p + 2], b[p + 3]],
+            data: b[p + 4..p + len].to_vec(),
+        });
         p += len;
     }
     out
@@ -519,7 +560,18 @@ mod tests {
     #[test]
     fn sparse_ranges() {
         let f = sample();
-        let s = f.to_sparse(&[SparseRange { start: 10, count: 6 }, SparseRange { start: 200, count: 3 }]).unwrap();
+        let s = f
+            .to_sparse(&[
+                SparseRange {
+                    start: 10,
+                    count: 6,
+                },
+                SparseRange {
+                    start: 200,
+                    count: 3,
+                },
+            ])
+            .unwrap();
         assert_eq!(s.channels, 9);
         assert_eq!(s.frame(3)[0], f.frame(3)[10]);
         assert_eq!(s.frame(3)[6], f.frame(3)[200]);
@@ -527,12 +579,20 @@ mod tests {
         assert_eq!(back.sparse, s.sparse);
         assert_eq!(back.data, s.data);
         assert!(s.to_bytes(Version::V1, Compression::None).is_err());
-        assert!(f.to_sparse(&[SparseRange { start: 299, count: 2 }]).is_err());
+        assert!(f
+            .to_sparse(&[SparseRange {
+                start: 299,
+                count: 2
+            }])
+            .is_err());
     }
 
     #[test]
     fn rejects_garbage() {
-        assert!(matches!(Fseq::from_bytes(b"nope"), Err(FseqError::BadMagic)));
+        assert!(matches!(
+            Fseq::from_bytes(b"nope"),
+            Err(FseqError::BadMagic)
+        ));
         let mut b = sample().to_bytes(Version::V2, Compression::None).unwrap();
         b.truncate(100);
         assert!(Fseq::from_bytes(&b).is_err());
