@@ -1,0 +1,23 @@
+[project]
+name = "marquee-worker"
+version = "0.1.0"
+description = "Marquee analysis worker: beats, bars, sections, stems, words and the auto-sequencer"
+license = { text = "MIT" }
+requires-python = ">=3.10"
+dependencies = ["numpy>=1.24"]
+
+[project.optional-dependencies]
+# Better audio decoding and beat tracking.
+audio = ["soundfile>=0.12", "librosa>=0.10"]
+# The full skill-xlights-style pipeline (~4 GB of models, CPU is fine).
+full = ["soundfile>=0.12", "librosa>=0.10", "demucs>=4.0", "faster-whisper>=1.0", "basic-pitch>=0.3", "mutagen>=1.47"]
+
+[project.scripts]
+marquee-worker = "marquee_worker.cli:main"
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+packages = ["marquee_worker"]

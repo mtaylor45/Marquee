@@ -72,6 +72,8 @@ pub fn router(state: AppState) -> Router {
         .route("/api/calibrate/step", post(calibrate_step))
         .route("/api/calibrate/result", post(calibrate_result))
         .route("/api/music/now", get(music_now))
+        .route("/api/analyze", post(analyze))
+        .route("/api/analyze/:job", get(analyze_status))
         .route("/api/hue/pair", post(hue_pair))
         .route("/api/hue/areas", post(hue_areas))
         .route("/mcp", post(mcp))
@@ -501,5 +503,45 @@ async fn hue_areas(Json(r): Json<HueReq>) -> R<Json<Value>> {
     {
         let _ = r;
         Err(ApiError(StatusCode::NOT_IMPLEMENTED, "built without hue support".into()))
+    }
+}
+
+#[derive(Deserialize, serde::Serialize)]
+struct AnalyzeReq {
+    /// File name under `<project>/audio/`.
+    audio: String,
+    sequence: String,
+    #[serde(default)]
+    strobe_allowed: bool,
+    #[serde(default)]
+    palette: Option<Vec<String>>,
+}
+
+/// Queue an analysis + auto-sequence job for the Python worker.
+async fn analyze(State(s): State<AppState>, Json(r): Json<AnalyzeReq>) -> R<Json<Value>> {
+    if !crate::project::valid_name(&r.sequence) || !crate::project::valid_name(&r.audio) {
+        return Err(ApiError(StatusCode::BAD_REQUEST, "invalid name".into()));
+    }
+    if !s.project.root.join("audio").join(&r.audio).exists() {
+        return Err(ApiError(StatusCode::NOT_FOUND, format!("audio/{} not found", r.audio)));
+    }
+    let q = s.project.root.join("analysis").join("queue");
+    std::fs::create_dir_all(&q)?;
+    let job = format!("{}-{}", chrono::Utc::now().timestamp_millis(), r.sequence.replace(' ', "_"));
+    crate::project::atomic_write(&q.join(format!("{job}.json")), serde_json::to_string(&r)?.as_bytes())?;
+    Ok(Json(json!({"job": job})))
+}
+
+async fn analyze_status(State(s): State<AppState>, Path(job): Path<String>) -> R<Json<Value>> {
+    if !crate::project::valid_name(&job) {
+        return Err(ApiError(StatusCode::BAD_REQUEST, "invalid job".into()));
+    }
+    let q = s.project.root.join("analysis").join("queue");
+    if q.join(format!("{job}.json")).exists() && !q.join(format!("{job}.status")).exists() {
+        return Ok(Json(json!({"state": "queued"})));
+    }
+    match std::fs::read_to_string(q.join(format!("{job}.status"))) {
+        Ok(t) => Ok(Json(serde_json::from_str(&t)?)),
+        Err(_) => Err(ApiError(StatusCode::NOT_FOUND, "unknown job".into())),
     }
 }
