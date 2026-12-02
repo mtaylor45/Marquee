@@ -1,0 +1,40 @@
+:root {
+  --sky: #14182b;
+  --panel: #1e2440;
+  --raised: #283058;
+  --line: #3a4266;
+  --ink: #e9ecf5;
+  --muted: #9aa1c0;
+  --bulb: #ffc24b;
+  --live: #59d8e6;
+  --danger: #ff5d5d;
+  --t0: #59d8e6; --t1: #7fb7ff; --t2: #b59cff; --t3: #ff9fd1; --t4: #ffc24b;
+  --display: 'Bricolage Grotesque', system-ui, sans-serif;
+  --body: 'Atkinson Hyperlegible', system-ui, sans-serif;
+  --r-sm: 6px; --r-lg: 14px;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; background: var(--sky); color: var(--ink); font: 16px/1.5 var(--body); }
+h1, h2, h3 { font-family: var(--display); font-weight: 700; line-height: 1.15; margin: 0 0 .5em; letter-spacing: -0.01em; }
+h1 { font-size: 1.9rem; } h2 { font-size: 1.35rem; } h3 { font-size: 1.05rem; }
+p { max-width: 68ch; }
+a { color: var(--bulb); }
+button, select, input, textarea { font: inherit; color: inherit; }
+button {
+  background: var(--raised); border: 1px solid var(--line); border-radius: var(--r-sm);
+  padding: .55rem .9rem; cursor: pointer; min-height: 44px;
+}
+button:hover { border-color: var(--muted); }
+button.primary { background: var(--bulb); color: #241a00; border-color: var(--bulb); font-weight: 700; }
+button.stop { background: var(--danger); color: #2a0000; border-color: var(--danger); font-weight: 700; }
+input, select, textarea { background: var(--sky); border: 1px solid var(--line); border-radius: var(--r-sm); padding: .5rem .6rem; min-height: 40px; }
+:focus-visible { outline: 3px solid var(--live); outline-offset: 2px; }
+.muted { color: var(--muted); }
+.tier { font: 700 .75rem/1 var(--body); padding: .25rem .45rem; border-radius: 999px; color: #10131f; display: inline-block; }
+.tier.T0 { background: var(--t0); } .tier.T1 { background: var(--t1); } .tier.T2 { background: var(--t2); }
+.tier.T3 { background: var(--t3); } .tier.T4 { background: var(--t4); }
+table { border-collapse: collapse; width: 100%; }
+th, td { text-align: left; padding: .5rem .4rem; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { color: var(--muted); font-weight: 400; }
+@media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
