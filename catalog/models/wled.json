@@ -1,0 +1,10 @@
+[
+  {
+    "id": "wled-controller", "ecosystem": "wled", "make": "WLED", "model": "", "name": "WLED controller", "match": [], "kind": "pixel_strip",
+    "modes": [{ "mode": "ddp", "tier": "T0" }, { "mode": "realtime", "tier": "T0" }],
+    "capabilities": [{ "kind": "onoff" }, { "kind": "dimmer" }, { "kind": "pixels", "n": 50, "order": "RGB" }],
+    "cells": { "default": 50, "min": 1, "max": 4096, "label": "Pixels", "configurable": true },
+    "placement": { "fixture": "line", "geometry": "line" },
+    "support": { "level": "official", "source": "WLED DDP and realtime UDP", "notes": "Set colour order to match the strip; WLED applies its own order when receiving DDP." }
+  }
+]

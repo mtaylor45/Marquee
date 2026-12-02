@@ -24,7 +24,7 @@ class SequenceSelect(MarqueeEntity, SelectEntity):
         return self.status.get("sequence")
 
     async def async_select_option(self, option):
-        await self.coordinator.client.play(option)
+        await self.coordinator.client.play(option, self.coordinator.show_player)
         await self.coordinator.async_request_refresh()
 
 

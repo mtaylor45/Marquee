@@ -1,186 +1,15 @@
-//! Demo project mirroring the phase-1 "my yard" rig: Govee roofline
-//! (razer, 15 segments), a Hue Entertainment area (2 Play bars, gradient
-//! strip, 2 bulbs), two LIFX sconces, a WLED/DDP pixel string, a Caséta
-//! porch dimmer (T4) and LiteTunes (T4 presets). Addresses are placeholders.
+//! Demo project: the example front-yard plan (Govee roofline, sconces,
+//! spotlights and path lights; two Caséta plugs; LiteTunes light, outlets
+//! and speaker) plus a 32 s sequence. Devices come from the catalog via the
+//! plan file, exactly as the Add device wizard would create them.
 
-use serde_json::json;
-
-use marquee_drivers::discovery::default_profile;
-use marquee_model::layout::{BufferStyle, NodeMap};
 use marquee_model::sequence::{BlendMode, Layer, Param};
-use marquee_model::{
-    Capability, Device, EffectInstance, Fixture, Group, Layout, Palette, Point3, Rgb, Sequence,
-    TimingMark, TimingTrack,
-};
+use marquee_model::{EffectInstance, Palette, Rgb, Sequence, TimingMark, TimingTrack};
 
 use crate::project::Project;
+use crate::setup::{apply, Plan};
 
-fn dev(
-    id: &str,
-    name: &str,
-    driver: &str,
-    mode: Option<&str>,
-    addr: &str,
-    caps: Vec<Capability>,
-    config: serde_json::Value,
-) -> Device {
-    let (tier, timing) = default_profile(driver, mode);
-    Device {
-        id: id.into(),
-        name: name.into(),
-        driver: driver.into(),
-        address: addr.into(),
-        capabilities: caps,
-        tier,
-        timing,
-        model: None,
-        enabled: true,
-        config,
-    }
-}
-
-pub fn devices() -> Vec<Device> {
-    vec![
-        dev(
-            "roofline",
-            "Govee Permanent Lights Pro",
-            "govee",
-            Some("razer"),
-            "192.168.40.21",
-            vec![
-                Capability::Onoff,
-                Capability::Rgb,
-                Capability::Segments { n: 15 },
-            ],
-            json!({"mode": "razer"}),
-        ),
-        dev(
-            "hue-tv",
-            "Hue TV area",
-            "hue-entertainment",
-            None,
-            "192.168.40.2",
-            vec![Capability::Rgb, Capability::Segments { n: 7 }],
-            json!({"bridge": "192.168.40.2", "application_id": "", "clientkey": "", "config_id": "00000000-0000-0000-0000-000000000000"}),
-        ),
-        dev(
-            "sconce-l",
-            "LIFX sconce left",
-            "lifx",
-            None,
-            "192.168.40.31",
-            vec![Capability::Onoff, Capability::Rgb],
-            json!({"mac": "d0:73:d5:00:00:01"}),
-        ),
-        dev(
-            "sconce-r",
-            "LIFX sconce right",
-            "lifx",
-            None,
-            "192.168.40.32",
-            vec![Capability::Onoff, Capability::Rgb],
-            json!({"mac": "d0:73:d5:00:00:02"}),
-        ),
-        dev(
-            "tree-px",
-            "WLED mini tree",
-            "ddp",
-            None,
-            "192.168.40.50",
-            vec![Capability::Pixels {
-                n: 100,
-                order: "GRB".into(),
-            }],
-            json!({}),
-        ),
-        dev(
-            "porch",
-            "Caséta porch dimmer",
-            "plugin:leap",
-            None,
-            "leap:zone/3",
-            vec![Capability::Onoff, Capability::Dimmer],
-            json!({}),
-        ),
-        dev(
-            "litetunes",
-            "LiteTunes projector",
-            "plugin:lumitunes",
-            None,
-            "http://lumitunes:8080",
-            vec![
-                Capability::Presets { n: 10 },
-                Capability::Relay { n: 6 },
-                Capability::AudioSink {
-                    protocol: "dlna".into(),
-                },
-            ],
-            json!({}),
-        ),
-    ]
-}
-
-pub fn layout() -> Layout {
-    let p = |x: f32, y: f32| Point3 { x, y, z: 0.0 };
-    let mut roof = Fixture::line(
-        "roof",
-        "Roofline",
-        60,
-        p(0.0, 6.0),
-        p(14.0, 6.0),
-        "roofline",
-    );
-    roof.map = vec![NodeMap {
-        device: "roofline".into(),
-        node_start: 0,
-        cell_start: 0,
-        count: 60,
-        reverse: false,
-    }];
-    let mut tree = Fixture::line(
-        "tree",
-        "Mini tree",
-        100,
-        p(4.0, 0.0),
-        p(5.0, 2.0),
-        "tree-px",
-    );
-    tree.kind = marquee_model::FixtureType::Tree;
-    let mut tv = Fixture::line("tv", "TV area", 7, p(8.0, 1.0), p(10.0, 1.0), "hue-tv");
-    tv.kind = marquee_model::FixtureType::Custom;
-    Layout {
-        fixtures: vec![
-            roof,
-            tree,
-            tv,
-            Fixture::single("sconce-l", "Sconce L", p(6.0, 2.0), "sconce-l"),
-            Fixture::single("sconce-r", "Sconce R", p(11.0, 2.0), "sconce-r"),
-            Fixture::single("porch", "Porch", p(9.0, 2.5), "porch"),
-            Fixture::single("litetunes", "LiteTunes", p(2.0, 0.0), "litetunes"),
-        ],
-        groups: vec![
-            Group {
-                id: "house".into(),
-                name: "House sweep".into(),
-                members: vec![
-                    "roof".into(),
-                    "tree".into(),
-                    "tv".into(),
-                    "sconce-l".into(),
-                    "sconce-r".into(),
-                ],
-                buffer_style: BufferStyle::AsOneCanvas,
-            },
-            Group {
-                id: "all".into(),
-                name: "Everything".into(),
-                members: vec!["house".into(), "porch".into(), "litetunes".into()],
-                buffer_style: BufferStyle::PerModel,
-            },
-        ],
-        background: None,
-    }
-}
+pub const PLAN: &str = include_str!("../../../../examples/plans/front-yard.json");
 
 fn fx(
     id: &str,
@@ -209,7 +38,8 @@ fn fx(
     }
 }
 
-/// 32 s demo at 120 BPM: intro wash, verse chase, chorus pulses, outro fade.
+/// 32 s at 120 BPM: intro wash, verse chase, chorus pulses (plugs and
+/// outlets switch on), outro fade.
 pub fn sequence() -> Sequence {
     let red = Rgb::new(255, 20, 20);
     let green = Rgb::new(20, 255, 60);
@@ -263,7 +93,7 @@ pub fn sequence() -> Sequence {
             fx(
                 "b3",
                 "pulse",
-                "all",
+                "house",
                 16_000,
                 24_000,
                 &[red, green, gold, white],
@@ -278,6 +108,26 @@ pub fn sequence() -> Sequence {
                 &[gold],
                 &[("from", Param::Num(1.0)), ("to", Param::Num(0.0))],
             ),
+            fx(
+                "p1",
+                "wave",
+                "path",
+                0,
+                24_000,
+                &[green, gold],
+                &[("speed", Param::Num(0.3))],
+            ),
+            fx("s1", "on", "strings", 16_000, 24_000, &[white], &[]),
+            fx("o1", "on", "outlets", 16_000, 24_000, &[white], &[]),
+            fx(
+                "l1",
+                "on",
+                "litetunes",
+                8000,
+                24_000,
+                &[white],
+                &[("brightness", Param::Num(0.7))],
+            ),
         ],
     });
     s.layers.push(Layer {
@@ -288,19 +138,19 @@ pub fn sequence() -> Sequence {
         effects: vec![fx(
             "t1",
             "twinkle",
-            "tree",
+            "roof",
             0,
-            32_000,
+            16_000,
             &[white, gold],
-            &[("density", Param::Num(0.4))],
+            &[("density", Param::Num(0.3))],
         )],
     });
     s
 }
 
 pub fn write(p: &Project) -> anyhow::Result<()> {
-    p.save_devices(&devices())?;
-    p.save_layout(&layout())?;
+    let plan: Plan = serde_json::from_str(PLAN)?;
+    apply(p, &plan)?;
     p.save_sequence("demo", &sequence())?;
     p.save_playlists(&[marquee_model::Playlist {
         id: "nightly".into(),

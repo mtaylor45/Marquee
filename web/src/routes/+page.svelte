@@ -7,11 +7,15 @@
   let music = $state<any>(null);
   let error = $state('');
   let player = $state('');
+  let players = $state<any>({ configured: false, players: [] });
 
   onMount(async () => {
     sequences = await api('/api/sequences').catch((e) => { error = e.message; return []; });
     music = await api('/api/music/now').catch(() => null);
+    players = await api('/api/music/players').catch(() => ({ configured: false, players: [] }));
+    player = players.default ?? '';
   });
+  const playerName = (id: string | null) => players.players.find((p: any) => p.player_id === id)?.name ?? id;
 
   async function play(name: string) {
     error = '';
@@ -28,6 +32,7 @@
 <section class="transport" aria-live="polite">
   {#if live.state === 'playing'}
     <h1>{live.sequence}</h1>
+    <p class="muted">{live.mode === 'show' ? `With music on ${playerName(live.player)}` : 'Lights only'}{live.paused ? ', paused by the speaker' : ''}</p>
     <input type="range" min="0" max={live.duration} value={live.position} onchange={seek} aria-label="Position" />
     <p class="time">{fmtTime(live.position)} of {fmtTime(live.duration)}</p>
     <button class="stop" onclick={stop}>Stop show</button>
@@ -52,16 +57,25 @@
       </li>
     {/each}
   </ul>
-  <label class="player">Audio player for latency compensation
-    <input bind:value={player} placeholder="Music Assistant player id (optional)" />
-  </label>
+  {#if players.configured}
+    <label class="player">Play music on
+      <select bind:value={player}>
+        <option value="">No music (lights only)</option>
+        {#each players.players as p}
+          <option value={p.player_id}>{p.name ?? p.player_id}{p.latency_ms == null ? ' (delay not measured)' : ''}</option>
+        {/each}
+      </select>
+    </label>
+    {#if player && players.players.find((p: any) => p.player_id === player)?.latency_ms == null}
+      <p class="muted">Measure this speaker's delay on the Calibrate page so the lights land on the beat.</p>
+    {/if}
+  {:else}
+    <p class="muted">To play music with the lights, connect Music Assistant in <a href="/settings">Settings</a>.</p>
+  {/if}
 </section>
 
-{#if music?.now_playing?.connected}
-  <section>
-    <h2>Music Assistant</h2>
-    <p>{music.now_playing.title ?? 'Nothing'} on {music.now_playing.player_id ?? 'no player'} ({music.now_playing.state ?? 'unknown'})</p>
-  </section>
+{#if music?.configured && music.status?.error}
+  <p class="err">Music Assistant: {music.status.error}</p>
 {/if}
 
 <style>

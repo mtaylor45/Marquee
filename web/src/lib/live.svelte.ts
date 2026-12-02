@@ -8,6 +8,9 @@ class Live {
   sequence = $state<string | null>(null);
   position = $state(0);
   duration = $state(0);
+  mode = $state<string | null>(null);
+  player = $state<string | null>(null);
+  paused = $state(false);
   colors = $state<Record<string, string[]>>({});
   offset = $state<{ offset: number; error: number } | null>(null);
   #ws: WebSocket | null = null;
@@ -34,6 +37,9 @@ class Live {
         this.position = m.position_ms;
         this.duration = m.duration_ms;
         this.colors = m.live;
+        this.mode = m.mode;
+        this.player = m.player;
+        this.paused = m.paused;
       } else if (m.type === 'pong') {
         const sent = this.#pending.get(m.client_t);
         if (sent !== undefined) {

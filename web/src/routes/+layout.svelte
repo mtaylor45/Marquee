@@ -16,12 +16,13 @@
     ['/yard', 'Yard'],
     ['/calibrate', 'Calibrate'],
     ['/schedule', 'Schedule'],
+    ['/settings', 'Settings'],
   ];
 
   onMount(async () => {
     live.connect();
     if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('/sw.js');
-    devices = await api('/api/devices').catch(() => []);
+    devices = (await api('/api/devices').catch(() => [])).filter((d: any) => d.config?.kind !== 'audio');
   });
 
   async function blackout() {
@@ -40,7 +41,7 @@
     <div class="now">
       <span class="dot" class:on={live.connected} title={live.connected ? 'Connected' : 'Reconnecting'}></span>
       {#if live.state === 'playing'}
-        <span>{live.sequence} · {fmtTime(live.position)}</span>
+        <span>{live.sequence} · {fmtTime(live.position)}{live.paused ? ' (paused)' : ''}</span>
       {:else}
         <span class="muted">Idle</span>
       {/if}

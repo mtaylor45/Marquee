@@ -4,6 +4,7 @@
 //! project folder (`layout.json`, `devices.json`, `sequences/*.mqseq`) stays
 //! human-readable and git-friendly.
 
+pub mod catalog;
 pub mod color;
 pub mod device;
 pub mod layout;
@@ -12,6 +13,7 @@ pub mod sequence;
 pub mod tier;
 pub mod timing;
 
+pub use catalog::{Catalog, DeviceRequest, Placement};
 pub use color::{Hsv, Rgb};
 pub use device::{Capability, Device, DeviceId};
 pub use layout::{Fixture, FixtureType, Group, Layout, Point3};

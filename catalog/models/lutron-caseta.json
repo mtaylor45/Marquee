@@ -1,0 +1,26 @@
+[
+  {
+    "id": "caseta-outdoor-plug", "ecosystem": "lutron-caseta", "make": "Lutron", "model": "Caséta outdoor smart plug", "name": "Outdoor smart plug (on/off)", "match": ["OutdoorPlugInSwitch", "PlugInSwitch"], "kind": "plug",
+    "modes": [{ "mode": "switch", "tier": "T4", "max_rate_hz": 0.5, "latency_ms": 1500 }],
+    "capabilities": [{ "kind": "onoff" }],
+    "cells": { "default": 1, "min": 1, "max": 1, "label": "Outlet", "configurable": false },
+    "placement": { "fixture": "line", "geometry": "line" },
+    "support": { "level": "community", "source": "LEAP via pylutron-caseta", "notes": "Whatever is plugged in (e.g. plain string lights) turns on and off with the song's sections. Marquee waits at least 2 seconds between switches to spare the relay." }
+  },
+  {
+    "id": "caseta-dimmer", "ecosystem": "lutron-caseta", "make": "Lutron", "model": "Caséta dimmer", "name": "Dimmer or plug-in dimmer", "match": ["WallDimmer", "PlugInDimmer", "SunnataDimmer"], "kind": "dimmer",
+    "modes": [{ "mode": "dimmer", "tier": "T4", "max_rate_hz": 0.5, "latency_ms": 1500 }],
+    "capabilities": [{ "kind": "onoff" }, { "kind": "dimmer" }],
+    "cells": { "default": 1, "min": 1, "max": 1, "label": "Load", "configurable": false },
+    "placement": { "fixture": "single", "geometry": "point" },
+    "support": { "level": "community", "source": "LEAP via pylutron-caseta", "notes": "" }
+  },
+  {
+    "id": "caseta-switch", "ecosystem": "lutron-caseta", "make": "Lutron", "model": "Caséta switch", "name": "Wall switch (on/off)", "match": ["WallSwitch"], "kind": "generic_switch",
+    "modes": [{ "mode": "switch", "tier": "T4", "max_rate_hz": 0.5, "latency_ms": 1500 }],
+    "capabilities": [{ "kind": "onoff" }],
+    "cells": { "default": 1, "min": 1, "max": 1, "label": "Load", "configurable": false },
+    "placement": { "fixture": "single", "geometry": "point" },
+    "support": { "level": "community", "source": "LEAP via pylutron-caseta", "notes": "" }
+  }
+]

@@ -35,6 +35,28 @@ over a second. Marquee's core is built around that:
   a tier-aware auto-sequencer; anything you edit is locked and survives
   regeneration. An MCP endpoint lets an LLM drive the same loop.
 
+## Music
+
+With Music Assistant connected, pick a speaker on the Show page. Marquee
+hands the sequence's song to Music Assistant and keeps the lights locked to
+what that speaker is playing: it follows pause, seek and stop, and it
+corrects for each speaker's measured delay. See `docs/show-mode.md`.
+
+## Adding lights
+
+Nothing about a specific product is built into Marquee. **Devices → Add a
+device** walks through four steps:
+
+1. Pick the ecosystem the light lives in.
+2. Connect or pair it.
+3. Pick the discovered device and its model from the catalog.
+4. Draw where it is on the house.
+
+Ecosystems and models are JSON in `catalog/`, and you can add your own per
+project. Google Home, Alexa and Apple Home are planned through Matter
+multi-admin. See `docs/ecosystems.md`, and `docs/my-yard.md` for a worked
+example.
+
 ## Layout
 
 | Path | What |
@@ -47,7 +69,9 @@ over a second. Marquee's core is built around that:
 | `core/crates/marquee-interop` | xLights `.xsq` / rgbeffects / networks / `.xtiming` |
 | `core/crates/marquee-server` | `marquee` binary: REST, WebSocket, MCP, playback engine, calendar + sunset scheduler, Music Assistant client |
 | `sdk/{rust,python,ts}` | Plugin SDKs (JSON-RPC over stdio) — see `docs/plugin-sdk.md` |
-| `drivers/` | Out-of-process plugins: `lumitunes` (TS), `leap` (Caséta), `ha-entity` (HA fallback) |
+| `catalog/` | Ecosystems and device models (data, overridable per project) |
+| `examples/plans/` | Setup plans: devices + placements + groups, applied with `marquee setup apply` |
+| `drivers/` | Out-of-process plugins: `lumitunes` (TS; light, outlets, speaker), `leap` (Caséta; dimmers, plugs, switches), `ha-entity` (HA lights and switches) |
 | `worker/` | Python analysis worker + auto-sequencer |
 | `web/` | SvelteKit PWA editor |
 | `ha-integration/` | HACS custom integration |
@@ -59,7 +83,7 @@ over a second. Marquee's core is built around that:
 ```sh
 cargo build --release -p marquee-server
 (cd web && npm install && npm run build)
-./target/release/marquee -p ./project demo           # demo rig + 32 s sequence
+./target/release/marquee -p ./project demo           # example front-yard plan + 32 s sequence
 ./target/release/marquee -p ./project explain demo   # what each light will actually do
 ./target/release/marquee -p ./project serve --dry-run --web web/build
 # open http://localhost:8070

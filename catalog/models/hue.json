@@ -1,0 +1,16 @@
+[
+  {
+    "id": "hue-entertainment-area",
+    "ecosystem": "hue",
+    "make": "Philips Hue",
+    "model": "Entertainment area",
+    "name": "Entertainment area (streams every light in it)",
+    "match": ["entertainment_configuration"],
+    "kind": "generic_light",
+    "modes": [{ "mode": "stream", "tier": "T1" }],
+    "capabilities": [{ "kind": "rgb" }],
+    "cells": { "default": 1, "min": 1, "max": 20, "label": "Channels", "configurable": false },
+    "placement": { "fixture": "custom", "geometry": "line" },
+    "support": { "level": "official", "source": "Hue Entertainment API", "notes": "Lights in a streaming area ignore other commands until the show releases them. Gradient lights count as several channels." }
+  }
+]

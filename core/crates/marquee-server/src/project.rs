@@ -36,6 +36,10 @@ pub struct Settings {
     /// Audio sink latency per player id (ms), from the A/V calibration wizard.
     #[serde(default)]
     pub audio_latency_ms: std::collections::HashMap<String, f64>,
+    /// Address speakers use to fetch show audio (e.g. `http://192.168.1.10:8070`);
+    /// guessed from the route to Music Assistant when unset.
+    #[serde(default)]
+    pub public_url: Option<String>,
     /// Out-of-process drivers: `plugin:<name>` → command line.
     #[serde(default)]
     pub plugins: std::collections::HashMap<String, PluginSpec>,
@@ -79,9 +83,14 @@ impl Default for Settings {
             music_assistant: None,
             audio_latency_ms: Default::default(),
             plugins: Default::default(),
+            public_url: None,
         }
     }
 }
+
+/// `ecosystem id → connection parameters` (bridge address, tokens, certificates).
+pub type Connections =
+    std::collections::BTreeMap<String, serde_json::Map<String, serde_json::Value>>;
 
 #[derive(Debug, Clone)]
 pub struct Project {
@@ -159,6 +168,55 @@ impl Project {
     }
     pub fn save_settings(&self, s: &Settings) -> Result<()> {
         self.write("settings.json", s)
+    }
+
+    /// Ecosystem connections (credentials live here, never in devices.json).
+    pub fn connections(&self) -> Result<Connections> {
+        self.read("connections.json")
+    }
+    pub fn save_connections(&self, c: &Connections) -> Result<()> {
+        let path = self.root.join("connections.json");
+        atomic_write(&path, serde_json::to_string_pretty(c)?.as_bytes())?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let _ = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600));
+        }
+        Ok(())
+    }
+
+    /// Bundled catalog + `$MARQUEE_CATALOG` + `<project>/catalog`.
+    pub fn catalog(&self) -> Result<marquee_model::Catalog> {
+        let mut c = marquee_model::Catalog::bundled();
+        if let Ok(dir) = std::env::var("MARQUEE_CATALOG") {
+            c.overlay_dir(Path::new(&dir))?;
+        }
+        c.overlay_dir(&self.root.join("catalog"))?;
+        Ok(c)
+    }
+
+    /// Devices with their ecosystem connection parameters merged into
+    /// `config` (in memory only) so drivers and plugins can use them.
+    pub fn devices_with_connections(&self) -> Result<Vec<Device>> {
+        let conns = self.connections()?;
+        let mut devices = self.devices()?;
+        for d in devices.iter_mut() {
+            let Some(id) = d
+                .config
+                .get("connection")
+                .and_then(|v| v.as_str())
+                .map(String::from)
+            else {
+                continue;
+            };
+            let (Some(c), Some(cfg)) = (conns.get(&id), d.config.as_object_mut()) else {
+                continue;
+            };
+            for (k, v) in c {
+                cfg.entry(k.clone()).or_insert_with(|| v.clone());
+            }
+        }
+        Ok(devices)
     }
 
     pub fn sequence_names(&self) -> Result<Vec<String>> {

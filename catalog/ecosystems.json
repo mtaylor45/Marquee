@@ -1,0 +1,118 @@
+[
+  {
+    "id": "govee",
+    "name": "Govee",
+    "status": "available",
+    "driver": "govee",
+    "discovery": true,
+    "help": "Turn on LAN Control for each light in the Govee Home app (device settings). Marquee then finds the lights on your network; no account is needed.",
+    "fields": []
+  },
+  {
+    "id": "hue",
+    "name": "Philips Hue",
+    "status": "available",
+    "driver": "hue-entertainment",
+    "discovery": true,
+    "help": "Enter the bridge's IP address, press the round link button on the bridge, then select Connect within 30 seconds. Create an entertainment area in the Hue app for the lights you want in shows.",
+    "fields": [{ "key": "bridge", "label": "Bridge IP address", "type": "text", "required": true }],
+    "pairing": "link_button"
+  },
+  {
+    "id": "lifx",
+    "name": "LIFX",
+    "status": "available",
+    "driver": "lifx",
+    "discovery": true,
+    "help": "LIFX lights answer on the local network automatically.",
+    "fields": []
+  },
+  {
+    "id": "wled",
+    "name": "WLED",
+    "status": "available",
+    "driver": "ddp",
+    "discovery": false,
+    "help": "Add each WLED controller by its IP address.",
+    "fields": []
+  },
+  {
+    "id": "pixel-controller",
+    "name": "Pixel controller (sACN / DDP)",
+    "status": "available",
+    "driver": "sacn",
+    "discovery": false,
+    "help": "Falcon, Kulp/FPP, ESPixelStick and similar controllers. Add each by IP address and universe, or import xlights_networks.xml.",
+    "fields": []
+  },
+  {
+    "id": "lutron-caseta",
+    "name": "Lutron Caséta",
+    "status": "available",
+    "driver": "plugin:leap",
+    "discovery": true,
+    "help": "Enter the Smart Bridge's IP address, press the small button on the back of the bridge, then select Connect within 3 minutes. Caséta reacts in about a second, so it follows song sections, not beats.",
+    "fields": [{ "key": "bridge", "label": "Smart Bridge IP address", "type": "text", "required": true }],
+    "pairing": "button"
+  },
+  {
+    "id": "home-assistant",
+    "name": "Home Assistant",
+    "status": "available",
+    "driver": "plugin:ha-entity",
+    "discovery": true,
+    "help": "Use this for Zigbee, Z-Wave, Matter and anything else Home Assistant controls. Create a long-lived access token in your Home Assistant profile (Security tab).",
+    "fields": [
+      { "key": "url", "label": "Home Assistant address", "type": "text", "required": true, "placeholder": "http://homeassistant.local:8123" },
+      { "key": "token", "label": "Long-lived access token", "type": "secret", "required": true }
+    ]
+  },
+  {
+    "id": "lumitunes",
+    "name": "Sylvania LiteTunes (via lumitunes)",
+    "status": "available",
+    "driver": "plugin:lumitunes",
+    "discovery": true,
+    "help": "Marquee talks to your lumitunes server, which controls the LiteTunes unit. Enter the lumitunes address (and its API token if you set one).",
+    "fields": [
+      { "key": "url", "label": "lumitunes address", "type": "text", "required": true, "placeholder": "http://lumitunes.local:8080" },
+      { "key": "token", "label": "API token", "type": "secret", "required": false }
+    ]
+  },
+  {
+    "id": "matter",
+    "name": "Matter",
+    "status": "planned",
+    "driver": "plugin:matter",
+    "discovery": true,
+    "help": "Planned: Marquee as its own Matter controller, joining devices through multi-admin pairing codes from Apple Home, Google Home or Alexa. Until then, add Matter devices through Home Assistant's Matter integration.",
+    "fields": []
+  },
+  {
+    "id": "google-home",
+    "name": "Google Home",
+    "status": "planned",
+    "driver": "plugin:matter",
+    "discovery": false,
+    "help": "Planned through Matter multi-admin: share a device from Google Home to Marquee with a pairing code. Google offers no supported local API for controlling its non-Matter devices from another app.",
+    "fields": []
+  },
+  {
+    "id": "alexa",
+    "name": "Amazon Alexa",
+    "status": "planned",
+    "driver": "plugin:matter",
+    "discovery": false,
+    "help": "Planned through Matter multi-admin. Alexa's APIs let Alexa control other systems, not the reverse, so non-Matter Alexa devices can't be added directly.",
+    "fields": []
+  },
+  {
+    "id": "homekit",
+    "name": "Apple Home (HomeKit)",
+    "status": "planned",
+    "driver": "plugin:matter",
+    "discovery": false,
+    "help": "Planned through Matter multi-admin for Matter accessories, and a HomeKit controller for HomeKit-only accessories (those must be removed from Apple Home first).",
+    "fields": []
+  }
+]

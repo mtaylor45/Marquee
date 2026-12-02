@@ -44,6 +44,12 @@ class MarqueeCoordinator(DataUpdateCoordinator[dict]):
         except MarqueeError as e:
             raise UpdateFailed(str(e)) from e
 
+    @property
+    def show_player(self) -> str | None:
+        """Music Assistant player that scheduled shows use, if set in Marquee."""
+        ma = (self._slow.get("settings") or {}).get("music_assistant") or {}
+        return ma.get("player_id")
+
     async def refresh_slow(self) -> None:
         self._slow_tick = 0
         await self.async_request_refresh()

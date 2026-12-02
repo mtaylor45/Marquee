@@ -28,6 +28,15 @@ pub enum Cmd {
     Seek(f64),
     /// External position report (Music Assistant elapsed time), in ms.
     Position(f64),
+    /// Freeze the timeline (audio paused); lights hold their last state.
+    Pause,
+    /// Continue from this timeline position.
+    Resume(f64),
+    /// Label the current show (`lights` or `show`, and the audio player).
+    Mode {
+        mode: String,
+        player: Option<String>,
+    },
     Blackout,
     /// Send one command immediately (calibration step, test pattern).
     Direct {
@@ -45,6 +54,10 @@ pub struct Status {
     pub position_ms: f64,
     pub duration_ms: f64,
     pub sent: u64,
+    /// `lights` (timeline only) or `show` (synced to a Music Assistant player).
+    pub mode: Option<String>,
+    pub player: Option<String>,
+    pub paused: bool,
     pub errors: Vec<(String, String)>,
     /// Last colour(s) sent per device — feeds the live preview.
     pub live: BTreeMap<String, Vec<Rgb>>,
@@ -183,6 +196,22 @@ fn run(rx: Receiver<Cmd>, status: Arc<Mutex<Status>>, factory: SinkFactory, epoc
                     p.ex.seek(ms);
                 }
             }
+            Ok(Cmd::Pause) => {
+                if let Some(p) = playing.as_mut() {
+                    p.clock.pause();
+                }
+            }
+            Ok(Cmd::Resume(ms)) => {
+                if let Some(p) = playing.as_mut() {
+                    p.clock.start(Instant::now(), Duration::ZERO, ms);
+                    p.ex.seek(ms);
+                }
+            }
+            Ok(Cmd::Mode { mode, player }) => {
+                let mut st = status.lock().unwrap();
+                st.mode = Some(mode);
+                st.player = player;
+            }
             Ok(Cmd::Position(ms)) => {
                 if let Some(p) = playing.as_mut() {
                     let before = p.clock.position_ms();
@@ -218,6 +247,7 @@ fn run(rx: Receiver<Cmd>, status: Arc<Mutex<Status>>, factory: SinkFactory, epoc
             );
             sent_total += n as u64;
             st.state = "playing".into();
+            st.paused = !p.clock.is_playing();
             st.sequence = Some(p.name.clone());
             st.position_ms = pos;
             st.duration_ms = p.duration_ms;
@@ -234,6 +264,9 @@ fn run(rx: Receiver<Cmd>, status: Arc<Mutex<Status>>, factory: SinkFactory, epoc
             }
         } else {
             st.state = "idle".into();
+            st.paused = false;
+            st.mode = None;
+            st.player = None;
         }
         st.sent = sent_total;
         st.live = live.clone();

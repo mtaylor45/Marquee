@@ -20,7 +20,10 @@
 
 ## Plugins
 
-Configure in `settings.json`:
+The bundled plugins (`leap`, `ha-entity`, `lumitunes`) start automatically
+from `$MARQUEE_DRIVERS` (`/opt/marquee/drivers` in the image). The image
+includes `pylutron-caseta` and Node 22 for them. To override a command line,
+set it in `settings.json`:
 
 ```json
 "plugins": {

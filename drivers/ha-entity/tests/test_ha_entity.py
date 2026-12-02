@@ -46,11 +46,18 @@ class HttpTest(unittest.TestCase):
         p = HaEntity()
         p.open({"id": "lantern", "config": {"ha_url": f"http://127.0.0.1:{srv.server_port}", "token_env": "HA_TEST_TOKEN", "min_interval_ms": 0}})
         p.apply("lantern", "light.lantern", Command.from_json({"kind": "blackout"}))
+        # A switch, with the token injected from the connection.
+        p.open({"id": "fog", "config": {"ha_url": f"http://127.0.0.1:{srv.server_port}", "token": "xyz", "min_interval_ms": 0}})
+        p.gate.min_interval_s = 0
+        p.apply("fog", "switch.fog", Command.from_json({"kind": "cue", "level": 90, "color": {"r": 1, "g": 1, "b": 1}}))
+        p.apply("fog", "switch.fog", Command.from_json({"kind": "cue", "level": 80, "color": {"r": 1, "g": 1, "b": 1}}))
         srv.shutdown()
         path, auth, data = FakeHA.calls[0]
         self.assertEqual(path, "/api/services/light/turn_off")
         self.assertEqual(auth, "Bearer abc")
         self.assertEqual(data["entity_id"], "light.lantern")
+        self.assertEqual(len(FakeHA.calls), 2, "second cue inside hysteresis sends nothing")
+        self.assertEqual(FakeHA.calls[1][:2], ("/api/services/switch/turn_on", "Bearer xyz"))
 
 
 if __name__ == "__main__":

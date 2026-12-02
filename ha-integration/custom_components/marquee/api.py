@@ -51,8 +51,9 @@ class MarqueeClient:
     async def save_settings(self, s: dict) -> None:
         await self._req("PUT", "/api/settings", s)
 
-    async def play(self, sequence: str) -> None:
-        await self._req("POST", "/api/play", {"sequence": sequence})
+    async def play(self, sequence: str, player: str | None = None) -> None:
+        """Start a sequence; with a Music Assistant player, in show mode (with its song)."""
+        await self._req("POST", "/api/play", {"sequence": sequence, "player": player})
 
     async def stop(self) -> None:
         await self._req("POST", "/api/stop", {})

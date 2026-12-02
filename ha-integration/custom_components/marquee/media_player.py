@@ -40,13 +40,13 @@ class MarqueeShow(MarqueeEntity, MediaPlayerEntity):
         return self.status.get("sequence")
 
     async def async_select_source(self, source):
-        await self.coordinator.client.play(source)
+        await self.coordinator.client.play(source, self.coordinator.show_player)
         await self.coordinator.async_request_refresh()
 
     async def async_media_play(self):
         seqs = self.source_list
         if seqs:
-            await self.coordinator.client.play(self.status.get("sequence") or seqs[0])
+            await self.coordinator.client.play(self.status.get("sequence") or seqs[0], self.coordinator.show_player)
         await self.coordinator.async_request_refresh()
 
     async def async_media_stop(self):

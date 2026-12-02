@@ -1,190 +1,342 @@
 //! Music Assistant WebSocket client.
 //!
+//! One long-lived connection (with reconnect) that can send commands and
+//! await their results, keeps a now-playing snapshot, and broadcasts player
+//! events to show mode.
+//!
 //! MA pushes position only every few seconds (`elapsed_time` +
 //! `elapsed_time_last_updated`), so position is extrapolated between reports.
-//! Show mode uses it only for drift/seek detection; follow mode uses it as the clock.
 
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use anyhow::{anyhow, Result};
 use futures_util::{SinkExt, StreamExt};
 use serde::Serialize;
 use serde_json::{json, Value};
+use tokio::sync::{broadcast, mpsc, oneshot};
 use tokio_tungstenite::tungstenite::Message;
 
-use crate::engine::{Cmd, Engine};
+pub fn unix_now() -> f64 {
+    chrono::Utc::now().timestamp_millis() as f64 / 1000.0
+}
 
-#[derive(Debug, Clone, Default, Serialize)]
-pub struct NowPlaying {
-    pub connected: bool,
-    pub player_id: Option<String>,
+/// Snapshot of one player as last reported.
+#[derive(Debug, Clone, Default, Serialize, PartialEq)]
+pub struct PlayerState {
+    pub player_id: String,
+    pub name: Option<String>,
     pub state: Option<String>,
     pub uri: Option<String>,
     pub title: Option<String>,
     pub duration_s: Option<f64>,
     pub elapsed_s: Option<f64>,
-    /// Unix seconds when `elapsed_s` was sampled by MA.
+    /// Unix seconds at which `elapsed_s` was sampled (MA's clock).
     pub elapsed_updated: Option<f64>,
-    pub error: Option<String>,
+    /// Unix seconds when we received it (our clock).
+    pub received: f64,
 }
 
-impl NowPlaying {
-    /// Extrapolated position in ms at unix time `now_s`.
-    pub fn position_ms(&self, now_s: f64) -> Option<f64> {
+impl PlayerState {
+    pub fn playing(&self) -> bool {
+        self.state.as_deref() == Some("playing")
+    }
+
+    /// Extrapolated position in ms at unix time `now`. Uses MA's sample time
+    /// when present (hosts are NTP-synced), else our receive time.
+    pub fn position_ms(&self, now: f64) -> Option<f64> {
         let e = self.elapsed_s?;
-        let base = self.elapsed_updated.unwrap_or(now_s);
-        let playing = self.state.as_deref() == Some("playing");
-        Some(
-            (e + if playing {
-                (now_s - base).max(0.0)
-            } else {
-                0.0
-            }) * 1000.0,
-        )
+        let base = self.elapsed_updated.unwrap_or(self.received);
+        let ahead = if self.playing() {
+            (now - base).clamp(0.0, 30.0)
+        } else {
+            0.0
+        };
+        Some((e + ahead) * 1000.0)
     }
 }
 
-/// Normalise a `player_updated` / `queue_updated` payload.
-pub fn apply_event(np: &mut NowPlaying, data: &Value, want_player: Option<&str>) {
-    let pid = data
+/// Merge a `player_updated` / `queue_updated` payload into a player state.
+pub fn apply_event(st: &mut PlayerState, data: &Value, now: f64) {
+    if let Some(p) = data
         .get("player_id")
         .or_else(|| data.get("queue_id"))
-        .and_then(|v| v.as_str());
-    if let (Some(w), Some(p)) = (want_player, pid) {
-        if w != p {
-            return;
-        }
+        .and_then(|v| v.as_str())
+    {
+        st.player_id = p.to_string();
     }
-    if let Some(p) = pid {
-        np.player_id = Some(p.to_string());
+    if let Some(n) = data
+        .get("display_name")
+        .or_else(|| data.get("name"))
+        .and_then(|v| v.as_str())
+    {
+        st.name = Some(n.to_string());
     }
     if let Some(s) = data.get("state").and_then(|v| v.as_str()) {
-        np.state = Some(s.to_string());
+        st.state = Some(s.to_string());
     }
     let media = data
         .get("current_media")
         .or_else(|| data.get("current_item"));
     if let Some(m) = media.filter(|m| m.is_object()) {
-        np.uri = m
+        st.uri = m
             .get("uri")
             .and_then(|v| v.as_str())
             .map(String::from)
-            .or(np.uri.take());
-        np.title = m
+            .or(st.uri.take());
+        st.title = m
             .get("title")
             .or_else(|| m.get("name"))
             .and_then(|v| v.as_str())
             .map(String::from)
-            .or(np.title.take());
-        np.duration_s = m.get("duration").and_then(|v| v.as_f64()).or(np.duration_s);
+            .or(st.title.take());
+        st.duration_s = m.get("duration").and_then(|v| v.as_f64()).or(st.duration_s);
         if let Some(e) = m.get("elapsed_time").and_then(|v| v.as_f64()) {
-            np.elapsed_s = Some(e);
-            np.elapsed_updated = m.get("elapsed_time_last_updated").and_then(|v| v.as_f64());
+            st.elapsed_s = Some(e);
+            st.elapsed_updated = m.get("elapsed_time_last_updated").and_then(|v| v.as_f64());
         }
     }
     if let Some(e) = data.get("elapsed_time").and_then(|v| v.as_f64()) {
-        np.elapsed_s = Some(e);
-        np.elapsed_updated = data
+        st.elapsed_s = Some(e);
+        st.elapsed_updated = data
             .get("elapsed_time_last_updated")
             .and_then(|v| v.as_f64());
     }
+    st.received = now;
 }
 
-pub type Shared = Arc<Mutex<NowPlaying>>;
-
-/// Run forever with reconnect/backoff. When `follow` is true, position
-/// reports are fed to the engine clock.
-pub async fn run(
-    url: String,
-    token: String,
-    player: Option<String>,
-    np: Shared,
-    engine: Engine,
-    follow: bool,
-) {
-    let mut backoff = 1u64;
-    loop {
-        match session(&url, &token, player.as_deref(), &np, &engine, follow).await {
-            Ok(()) => backoff = 1,
-            Err(e) => {
-                let mut g = np.lock().unwrap();
-                g.connected = false;
-                g.error = Some(e.to_string());
-            }
-        }
-        tokio::time::sleep(Duration::from_secs(backoff)).await;
-        backoff = (backoff * 2).min(60);
-    }
+#[derive(Debug, Clone, Default, Serialize)]
+pub struct Status {
+    pub configured: bool,
+    pub connected: bool,
+    pub error: Option<String>,
 }
 
-async fn session(
-    url: &str,
-    token: &str,
-    player: Option<&str>,
-    np: &Shared,
-    engine: &Engine,
-    follow: bool,
-) -> anyhow::Result<()> {
-    let (mut ws, _) = tokio_tungstenite::connect_async(url).await?;
-    if !token.is_empty() {
-        ws.send(Message::Text(
-            json!({"message_id": "auth", "command": "auth", "args": {"token": token}}).to_string(),
-        ))
-        .await?;
-    }
-    ws.send(Message::Text(
-        json!({"message_id": "players", "command": "players/all", "args": {}}).to_string(),
-    ))
-    .await?;
-    {
-        let mut g = np.lock().unwrap();
-        g.connected = true;
-        g.error = None;
-    }
-    while let Some(msg) = ws.next().await {
-        let Message::Text(t) = msg? else { continue };
-        let Ok(v) = serde_json::from_str::<Value>(&t) else {
-            continue;
+struct Request {
+    command: String,
+    args: Value,
+    reply: oneshot::Sender<Result<Value>>,
+}
+
+#[derive(Clone)]
+pub struct MaClient {
+    tx: mpsc::Sender<Request>,
+    events: broadcast::Sender<PlayerState>,
+    players: Arc<Mutex<HashMap<String, PlayerState>>>,
+    status: Arc<Mutex<Status>>,
+    pub default_player: Option<String>,
+}
+
+impl MaClient {
+    /// Connect (and keep reconnecting) in the background.
+    pub fn spawn(url: String, token: String, default_player: Option<String>) -> Self {
+        let (tx, rx) = mpsc::channel(64);
+        let (events, _) = broadcast::channel(256);
+        let c = Self {
+            tx,
+            events,
+            players: Default::default(),
+            status: Arc::new(Mutex::new(Status {
+                configured: true,
+                ..Default::default()
+            })),
+            default_player,
         };
-        let mut g = np.lock().unwrap();
-        if v.get("message_id").and_then(|m| m.as_str()) == Some("players") {
-            if let Some(list) = v.get("result").and_then(|r| r.as_array()) {
-                let pick = list.iter().find(|p| {
-                    player
-                        .map(|w| p["player_id"] == w)
-                        .unwrap_or(p["state"] == "playing")
-                });
-                if let Some(p) = pick {
-                    apply_event(&mut g, p, player);
+        tokio::spawn(c.clone().run(url, token, rx));
+        c
+    }
+
+    pub fn subscribe(&self) -> broadcast::Receiver<PlayerState> {
+        self.events.subscribe()
+    }
+
+    pub fn status(&self) -> Status {
+        self.status.lock().unwrap().clone()
+    }
+
+    pub fn player(&self, id: &str) -> Option<PlayerState> {
+        self.players.lock().unwrap().get(id).cloned()
+    }
+
+    pub fn players(&self) -> Vec<PlayerState> {
+        let mut v: Vec<_> = self.players.lock().unwrap().values().cloned().collect();
+        v.sort_by(|a, b| a.player_id.cmp(&b.player_id));
+        v
+    }
+
+    /// The configured player, else whichever is playing.
+    pub fn now_playing(&self) -> Option<PlayerState> {
+        let p = self.players.lock().unwrap();
+        self.default_player
+            .as_ref()
+            .and_then(|d| p.get(d).cloned())
+            .or_else(|| p.values().find(|x| x.playing()).cloned())
+    }
+
+    /// Send a command and wait for its result.
+    pub async fn call(&self, command: &str, args: Value) -> Result<Value> {
+        let (reply, rx) = oneshot::channel();
+        self.tx
+            .send(Request {
+                command: command.into(),
+                args,
+                reply,
+            })
+            .await
+            .map_err(|_| anyhow!("Music Assistant client stopped"))?;
+        tokio::time::timeout(Duration::from_secs(15), rx)
+            .await
+            .map_err(|_| anyhow!("Music Assistant didn't answer {command}"))?
+            .map_err(|_| anyhow!("Music Assistant connection dropped"))?
+    }
+
+    async fn run(self, url: String, token: String, mut rx: mpsc::Receiver<Request>) {
+        let mut backoff = 1u64;
+        loop {
+            match self.session(&url, &token, &mut rx).await {
+                Ok(()) => backoff = 1,
+                Err(e) => {
+                    let mut s = self.status.lock().unwrap();
+                    s.connected = false;
+                    s.error = Some(e.to_string());
                 }
             }
-            continue;
+            // Fail queued requests while disconnected instead of hanging.
+            while let Ok(r) = rx.try_recv() {
+                let _ = r
+                    .reply
+                    .send(Err(anyhow!("not connected to Music Assistant")));
+            }
+            tokio::time::sleep(Duration::from_secs(backoff)).await;
+            backoff = (backoff * 2).min(30);
         }
-        if let (Some(ev), Some(data)) = (v.get("event").and_then(|e| e.as_str()), v.get("data")) {
-            if matches!(
-                ev,
-                "player_updated" | "queue_updated" | "queue_time_updated"
-            ) {
-                if ev == "queue_time_updated" {
-                    if let Some(e) = data.as_f64() {
-                        g.elapsed_s = Some(e);
-                        g.elapsed_updated =
-                            Some(chrono::Utc::now().timestamp_millis() as f64 / 1000.0);
-                    }
-                } else {
-                    apply_event(&mut g, data, player);
+    }
+
+    async fn session(
+        &self,
+        url: &str,
+        token: &str,
+        rx: &mut mpsc::Receiver<Request>,
+    ) -> Result<()> {
+        let (ws, _) = tokio_tungstenite::connect_async(url).await?;
+        let (mut sink, mut stream) = ws.split();
+        static NEXT: AtomicU64 = AtomicU64::new(1);
+        let mut pending: HashMap<String, oneshot::Sender<Result<Value>>> = HashMap::new();
+        let send = |cmd: &str, args: Value, id: &str| {
+            Message::Text(json!({"message_id": id, "command": cmd, "args": args}).to_string())
+        };
+        if !token.is_empty() {
+            sink.send(send("auth", json!({"token": token}), "auth"))
+                .await?;
+        }
+        sink.send(send("players/all", json!({}), "players")).await?;
+        {
+            let mut s = self.status.lock().unwrap();
+            s.connected = true;
+            s.error = None;
+        }
+        loop {
+            tokio::select! {
+                req = rx.recv() => {
+                    let Some(req) = req else { return Ok(()) };
+                    let id = format!("m{}", NEXT.fetch_add(1, Ordering::Relaxed));
+                    sink.send(send(&req.command, req.args, &id)).await?;
+                    pending.insert(id, req.reply);
                 }
-                if follow {
-                    if let Some(p) =
-                        g.position_ms(chrono::Utc::now().timestamp_millis() as f64 / 1000.0)
-                    {
-                        engine.send(Cmd::Position(p));
-                    }
+                msg = stream.next() => {
+                    let Some(msg) = msg else { return Ok(()) };
+                    let Message::Text(t) = msg? else { continue };
+                    let Ok(v) = serde_json::from_str::<Value>(&t) else { continue };
+                    self.handle(&v, &mut pending);
                 }
             }
         }
     }
-    Ok(())
+
+    fn handle(&self, v: &Value, pending: &mut HashMap<String, oneshot::Sender<Result<Value>>>) {
+        let now = unix_now();
+        if let Some(id) = v.get("message_id").and_then(|m| m.as_str()) {
+            if id == "auth" {
+                if let Some(e) = v.get("error_code").or_else(|| v.get("error")) {
+                    self.status.lock().unwrap().error = Some(format!("authentication failed: {e}"));
+                }
+                return;
+            }
+            if id == "players" {
+                for p in v
+                    .get("result")
+                    .and_then(|r| r.as_array())
+                    .cloned()
+                    .unwrap_or_default()
+                {
+                    self.update(&p, now);
+                }
+                return;
+            }
+            if let Some(reply) = pending.remove(id) {
+                let r = match v.get("error_code").or_else(|| v.get("error")) {
+                    Some(e) => Err(anyhow!(
+                        "Music Assistant: {} {}",
+                        e,
+                        v.get("details").cloned().unwrap_or_default()
+                    )),
+                    None => Ok(v.get("result").cloned().unwrap_or(Value::Null)),
+                };
+                let _ = reply.send(r);
+            }
+            return;
+        }
+        let (Some(ev), Some(data)) = (v.get("event").and_then(|e| e.as_str()), v.get("data"))
+        else {
+            return;
+        };
+        match ev {
+            "player_updated" | "player_added" | "queue_updated" => self.update(data, now),
+            "queue_time_updated" => {
+                // data is the elapsed seconds; object_id is the queue/player id.
+                let (Some(id), Some(e)) =
+                    (v.get("object_id").and_then(|o| o.as_str()), data.as_f64())
+                else {
+                    return;
+                };
+                let snapshot = {
+                    let mut p = self.players.lock().unwrap();
+                    let st = p.entry(id.to_string()).or_insert_with(|| PlayerState {
+                        player_id: id.into(),
+                        ..Default::default()
+                    });
+                    st.elapsed_s = Some(e);
+                    st.elapsed_updated = Some(now);
+                    st.received = now;
+                    st.clone()
+                };
+                let _ = self.events.send(snapshot);
+            }
+            _ => {}
+        }
+    }
+
+    fn update(&self, data: &Value, now: f64) {
+        let Some(id) = data
+            .get("player_id")
+            .or_else(|| data.get("queue_id"))
+            .and_then(|v| v.as_str())
+        else {
+            return;
+        };
+        let snapshot = {
+            let mut p = self.players.lock().unwrap();
+            let st = p.entry(id.to_string()).or_insert_with(|| PlayerState {
+                player_id: id.into(),
+                ..Default::default()
+            });
+            apply_event(st, data, now);
+            st.clone()
+        };
+        let _ = self.events.send(snapshot);
+    }
 }
 
 #[cfg(test)]
@@ -192,19 +344,28 @@ mod tests {
     use super::*;
     #[test]
     fn event_normalisation_and_extrapolation() {
-        let mut np = NowPlaying::default();
+        let mut st = PlayerState::default();
         apply_event(
-            &mut np,
-            &json!({"player_id": "yard", "state": "playing", "current_media": {"uri": "file://a.flac", "title": "A", "duration": 180.0, "elapsed_time": 10.0, "elapsed_time_last_updated": 1000.0}}),
-            None,
+            &mut st,
+            &json!({"player_id": "yard", "state": "playing", "current_media": {"uri": "http://m/a.flac", "title": "A", "duration": 180.0, "elapsed_time": 10.0, "elapsed_time_last_updated": 1000.0}}),
+            1001.0,
         );
-        assert_eq!(np.uri.as_deref(), Some("file://a.flac"));
-        assert_eq!(np.position_ms(1002.5), Some(12_500.0));
+        assert_eq!(st.uri.as_deref(), Some("http://m/a.flac"));
+        assert_eq!(st.position_ms(1002.5), Some(12_500.0));
         apply_event(
-            &mut np,
-            &json!({"player_id": "other", "state": "paused"}),
-            Some("yard"),
+            &mut st,
+            &json!({"player_id": "yard", "state": "paused"}),
+            1003.0,
         );
-        assert_eq!(np.state.as_deref(), Some("playing"));
+        assert_eq!(
+            st.position_ms(1010.0),
+            Some(10_000.0),
+            "paused positions don't advance"
+        );
+        assert_eq!(
+            st.uri.as_deref(),
+            Some("http://m/a.flac"),
+            "partial updates keep media"
+        );
     }
 }
