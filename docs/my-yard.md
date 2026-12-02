@@ -7,7 +7,7 @@ not something built into Marquee.
 |---|---|---|---|
 | Roof line | Govee Permanent Outdoor Lights Pro **H706C** | `govee-h706c` | `razer` T1 if the probe confirms it, else `ptreal` T2 |
 | Porch + side door sconces | Govee bulb **H6004** ×3 (count assumed) | `govee-h6004` | `colorwc` T2 |
-| Up-light / wall wash | Govee outdoor spotlight **H8066** ×4 (count assumed) | `govee-h8066` | `colorwc` T2 if it answers LAN discovery; otherwise add it through Home Assistant's Matter integration |
+| Up-light / wall wash | Govee outdoor spotlight **H8066** ×4 (count assumed) | `govee-h8066` | `colorwc` T2 over LAN (LAN control confirmed) |
 | Pathway | Govee Outdoor Ground Lights 2 **H7052** (15 lights) | `govee-h7052` | `razer`/`ptreal`, probe to confirm |
 | String lights ×2 | Lutron Caséta outdoor smart plugs | `caseta-outdoor-plug` | on/off, T4 |
 | Show audio + 6 outlets | Sylvania LiteTunes via lumitunes | `litetunes-light`, `litetunes-outlet` ×6, `litetunes-speaker` | T4 |

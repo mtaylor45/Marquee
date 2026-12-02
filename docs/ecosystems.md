@@ -71,9 +71,7 @@ These are listed in the catalog as *planned*, and the wizard shows them as
   from Apple Home first. That is a poor trade, so it's lower priority.
 
 Until `plugin:matter` exists, Matter devices work today through Home
-Assistant's Matter integration and the Home Assistant ecosystem. This is the
-fallback for the Govee H8066 spotlight if it doesn't answer Govee LAN
-discovery: it is Matter-certified, and no LAN-control listing was found for it.
+Assistant's Matter integration and the Home Assistant ecosystem.
 
 ## Adding your own models
 

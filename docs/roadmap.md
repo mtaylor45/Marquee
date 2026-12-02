@@ -48,7 +48,7 @@ Legend: ✅ done in this repo · 🟡 partial · ⬜ not started
 * ⬜ 50+ effects, DMX/OFL moving heads, Art-Net/OPC/KiNET/ZCPP/serial, controller auto-config, matrix text/video
 
 ## Open questions (need your answers)
-1. ~~Govee models~~: H706C, H6004, H8066, H7052 (see `docs/my-yard.md`). Still open: does each support `razer`, and does the H8066 answer LAN discovery? Use the probe and discovery to find out.
+1. ~~Govee models~~: H706C, H6004, H8066, H7052 (see `docs/my-yard.md`). All four support LAN control. Still open: do the H706C roofline and H7052 path lights support `razer` (per-segment streaming)? Use the probe to find out.
 2. Is LiteTunes bridged to home Wi-Fi or only on its own AP (10.10.10.254)? (lumitunes handles this; Marquee only needs the lumitunes URL)
 3. Which MA players carry show audio? Each needs a speaker-delay calibration; the LiteTunes speaker is a candidate if lumitunes exposes it to MA as a DLNA player.
 4. Hue and Caséta direct (current default) or via HA?

@@ -53,7 +53,7 @@
       "notes": "Whole-light colour over LAN. It is also a Matter device, so Home Assistant's Matter integration is a second way in if ever needed."
     },
     "alternatives": ["home-assistant/ha-color-light"]
-  },,
+  },
   {
     "id": "govee-h7052",
     "ecosystem": "govee",
