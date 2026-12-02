@@ -1,0 +1,39 @@
+[workspace]
+resolver = "2"
+members = [
+    "core/crates/marquee-model",
+    "core/crates/marquee-fseq",
+    "core/crates/marquee-render",
+    "core/crates/marquee-sched",
+    "core/crates/marquee-drivers",
+    "core/crates/marquee-interop",
+    "core/crates/marquee-server",
+    "sdk/rust",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+repository = "https://github.com/mtaylor45/marquee"
+rust-version = "1.80"
+
+[workspace.dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "1"
+anyhow = "1"
+tokio = { version = "1", features = ["full"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+marquee-model = { path = "core/crates/marquee-model" }
+marquee-fseq = { path = "core/crates/marquee-fseq" }
+marquee-render = { path = "core/crates/marquee-render" }
+marquee-sched = { path = "core/crates/marquee-sched" }
+marquee-drivers = { path = "core/crates/marquee-drivers" }
+marquee-interop = { path = "core/crates/marquee-interop" }
+marquee-plugin-sdk = { path = "sdk/rust" }
+
+[profile.release]
+lto = "thin"
+codegen-units = 1

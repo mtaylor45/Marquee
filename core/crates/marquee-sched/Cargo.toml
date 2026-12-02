@@ -1,0 +1,16 @@
+[package]
+name = "marquee-sched"
+description = "Marquee output scheduler: timeline clock, latency offsets, token buckets, latest-wins queues"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+marquee-model.workspace = true
+marquee-render.workspace = true
+serde.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true

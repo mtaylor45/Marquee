@@ -1,0 +1,13 @@
+[package]
+name = "marquee-render"
+description = "Marquee render core: effects, layers, device mapping, degradation compiler and safety policy"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+marquee-model.workspace = true
+marquee-fseq.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
