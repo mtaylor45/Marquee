@@ -1,0 +1,38 @@
+[package]
+name = "marquee-server"
+description = "Marquee show server: REST/WebSocket/MCP API, project store, playback engine, scheduler, Music Assistant client"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "marquee"
+path = "src/main.rs"
+
+[features]
+default = ["hue"]
+hue = ["marquee-drivers/hue-dtls"]
+
+[dependencies]
+marquee-model.workspace = true
+marquee-fseq.workspace = true
+marquee-render.workspace = true
+marquee-sched.workspace = true
+marquee-drivers = { workspace = true, default-features = false }
+marquee-interop.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+anyhow.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+axum = { version = "0.7", features = ["ws", "macros"] }
+tower-http = { version = "0.6", features = ["fs", "cors", "trace"] }
+clap = { version = "4", features = ["derive", "env"] }
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+tokio-tungstenite = "0.24"
+futures-util = "0.3"
+
+[dev-dependencies]
+tower = { version = "0.5", features = ["util"] }
+http-body-util = "0.1"

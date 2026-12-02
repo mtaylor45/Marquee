@@ -1,0 +1,33 @@
+# Single-node deployment. marquee-core MUST use host networking: Govee
+# discovery (239.255.255.250:4001), sACN multicast, mDNS, SSDP, LIFX
+# broadcast and WLED audio sync do not cross Docker bridge/overlay networks.
+# Run it on the node with a leg on the IoT VLAN. `ports:` is ignored in host mode.
+services:
+  marquee-core:
+    image: ${REGISTRY:-ghcr.io/mtaylor45}/marquee-core:${TAG:-latest}
+    build: { context: .., dockerfile: deploy/Dockerfile.core }
+    network_mode: host
+    restart: unless-stopped
+    environment:
+      MARQUEE_TOKEN: ${MARQUEE_TOKEN:-}
+      RUST_LOG: info
+      TZ: ${TZ:-America/New_York}
+    volumes:
+      - marquee-data:/data
+    # USB DMX (phase 5): stable name via deploy/99-marquee-dmx.rules
+    # devices: ["/dev/marquee-dmx:/dev/marquee-dmx"]
+
+  marquee-worker:
+    image: ${REGISTRY:-ghcr.io/mtaylor45}/marquee-worker:${TAG:-latest}
+    build: { context: .., dockerfile: deploy/Dockerfile.worker, args: { EXTRAS: "${WORKER_EXTRAS:-audio}" } }
+    restart: unless-stopped
+    volumes:
+      - marquee-data:/data
+
+  # Optional: the existing lumitunes server for the LiteTunes driver.
+  # lumitunes:
+  #   image: ghcr.io/mtaylor45/lumitunes:latest
+  #   network_mode: host
+
+volumes:
+  marquee-data: {}

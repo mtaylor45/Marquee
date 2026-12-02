@@ -1,0 +1,2 @@
+# Stable device name for an Enttec DMX USB Pro / Open DMX (FTDI).
+SUBSYSTEM=="tty", ATTRS{idVendor}=="0403", ATTRS{idProduct}=="6001", SYMLINK+="marquee-dmx", MODE="0660", GROUP="dialout"

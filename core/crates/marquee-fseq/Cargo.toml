@@ -1,0 +1,11 @@
+[package]
+name = "marquee-fseq"
+description = "Clean-room FSEQ v1/v2 reader and writer (none / zlib / zstd, sparse ranges)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+thiserror.workspace = true
+flate2 = "1"
+zstd = { version = "0.13", default-features = false }

@@ -1,0 +1,26 @@
+# Forgejo Actions: test, then build multi-arch images and push to Harbor.
+name: ci
+on: { push: { branches: [main] }, pull_request: {} }
+jobs:
+  test:
+    runs-on: docker
+    container: { image: rust:1-bookworm }
+    steps:
+      - uses: actions/checkout@v4
+      - run: apt-get update && apt-get install -y python3-numpy nodejs npm
+      - run: cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace
+      - run: cd worker && python3 -m unittest discover -s tests
+      - run: scripts/e2e.sh
+  images:
+    if: github.ref == 'refs/heads/main'
+    needs: test
+    runs-on: docker
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with: { registry: "${{ vars.HARBOR }}", username: "${{ secrets.HARBOR_ROBOT }}", password: "${{ secrets.HARBOR_TOKEN }}" }
+      - uses: docker/build-push-action@v6
+        with: { context: ., file: deploy/Dockerfile.core, platforms: "linux/amd64,linux/arm64", push: true, tags: "${{ vars.HARBOR }}/marquee/marquee-core:${{ github.sha }}" }
+      - uses: docker/build-push-action@v6
+        with: { context: ., file: deploy/Dockerfile.worker, platforms: "linux/amd64,linux/arm64", push: true, tags: "${{ vars.HARBOR }}/marquee/marquee-worker:${{ github.sha }}" }

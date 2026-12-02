@@ -1,0 +1,19 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Connect to Marquee",
+        "data": { "url": "Server address", "token": "API token (if the server requires one)" }
+      }
+    },
+    "error": { "cannot_connect": "Couldn't reach Marquee at that address. Check the URL and token." },
+    "abort": { "already_configured": "This Marquee server is already added." }
+  },
+  "entity": {
+    "select": { "sequence": { "name": "Sequence" }, "playlist": { "name": "Scheduled playlist" } },
+    "switch": { "show_mode": { "name": "Scheduled shows" } },
+    "number": { "master_brightness": { "name": "Master brightness" } },
+    "sensor": { "now_playing": { "name": "Now playing" }, "next_schedule": { "name": "Next show" } },
+    "button": { "emergency_stop": { "name": "Emergency stop" } }
+  }
+}

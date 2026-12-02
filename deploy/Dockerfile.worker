@@ -1,0 +1,12 @@
+# Marquee analysis worker. Build with --build-arg EXTRAS=full for Demucs,
+# Whisper and Basic Pitch (~4 GB of models; CPU works, minutes per song).
+FROM python:3.12-slim
+ARG EXTRAS=audio
+RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg libsndfile1 && rm -rf /var/lib/apt/lists/* && useradd -r -u 10001 marquee
+WORKDIR /opt/worker
+COPY worker/ ./
+RUN pip install --no-cache-dir ".[${EXTRAS}]"
+USER marquee
+ENV MARQUEE_PROJECT=/data
+ENTRYPOINT ["marquee-worker"]
+CMD ["watch", "--project", "/data"]

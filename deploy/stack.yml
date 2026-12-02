@@ -1,0 +1,20 @@
+# Swarm stack for the parts that don't need host networking. Deploy
+# marquee-core with docker-compose on the pinned IoT-VLAN node instead
+# (Swarm services can't pass USB devices cleanly, and overlay networks
+# don't carry multicast).
+version: "3.8"
+services:
+  marquee-worker:
+    image: ${REGISTRY}/marquee-worker@${WORKER_DIGEST}
+    volumes:
+      - marquee-nfs:/data
+    deploy:
+      replicas: 1
+      restart_policy: { condition: on-failure }
+volumes:
+  marquee-nfs:
+    driver: local
+    driver_opts:
+      type: nfs
+      o: "addr=${NFS_HOST},rw,nfsvers=4"
+      device: ":${NFS_PATH}"
