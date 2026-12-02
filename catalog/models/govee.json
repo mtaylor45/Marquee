@@ -43,17 +43,17 @@
     "name": "Smart Outdoor Spotlight",
     "match": ["H8066"],
     "kind": "spotlight",
-    "modes": [{ "mode": "colorwc", "tier": "T2", "needs_probe": true }],
+    "modes": [{ "mode": "colorwc", "tier": "T2" }],
     "capabilities": [{ "kind": "onoff" }, { "kind": "dimmer" }, { "kind": "rgb" }, { "kind": "cct", "min_k": 2700, "max_k": 6500 }],
     "cells": { "default": 1, "min": 1, "max": 1, "label": "Spotlight", "configurable": false },
     "placement": { "fixture": "single", "geometry": "point" },
     "support": {
-      "level": "unverified",
-      "source": "Matter-certified per the CSA product listing; no LAN control listing found",
-      "notes": "If it doesn't show up when Marquee searches for Govee lights, add it through Home Assistant's Matter integration instead (see alternatives)."
+      "level": "community",
+      "source": "LAN control confirmed by an owner; also Matter-certified (CSA listing)",
+      "notes": "Whole-light colour over LAN. It is also a Matter device, so Home Assistant's Matter integration is a second way in if ever needed."
     },
     "alternatives": ["home-assistant/ha-color-light"]
-  },
+  },,
   {
     "id": "govee-h7052",
     "ecosystem": "govee",
