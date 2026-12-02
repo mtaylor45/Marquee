@@ -16,6 +16,7 @@
     ['/yard', 'Yard'],
     ['/calibrate', 'Calibrate'],
     ['/schedule', 'Schedule'],
+    ['/settings', 'Settings'],
   ];
 
   onMount(async () => {
@@ -40,7 +41,7 @@
     <div class="now">
       <span class="dot" class:on={live.connected} title={live.connected ? 'Connected' : 'Reconnecting'}></span>
       {#if live.state === 'playing'}
-        <span>{live.sequence} · {fmtTime(live.position)}</span>
+        <span>{live.sequence} · {fmtTime(live.position)}{live.paused ? ' (paused)' : ''}</span>
       {:else}
         <span class="muted">Idle</span>
       {/if}

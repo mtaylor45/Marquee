@@ -1,6 +1,5 @@
 use std::net::SocketAddr;
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use anyhow::Context;
@@ -120,24 +119,28 @@ async fn main() -> anyhow::Result<()> {
             } else {
                 driver_factory(project.clone(), plugins.clone())
             });
-            let now_playing: ma::Shared = Arc::new(Mutex::new(ma::NowPlaying::default()));
-            if let Some(m) = project.settings()?.music_assistant {
-                tokio::spawn(ma::run(
-                    m.url,
-                    m.token,
-                    m.player_id,
-                    now_playing.clone(),
-                    engine.clone(),
-                    false,
-                ));
-            }
-            tokio::spawn(showrunner::run(project.clone(), engine.clone()));
+            let ma_cfg = project.settings()?.music_assistant;
+            let ma_client = ma_cfg
+                .as_ref()
+                .map(|m| ma::MaClient::spawn(m.url.clone(), m.token.clone(), m.player_id.clone()));
+            let show = marquee_server::showmode::ShowMode::new(
+                project.clone(),
+                engine.clone(),
+                ma_client,
+                ma_cfg.map(|m| m.url).unwrap_or_default(),
+                listen.port(),
+            );
+            tokio::spawn(showrunner::run(
+                project.clone(),
+                engine.clone(),
+                show.clone(),
+            ));
             let state = api::AppState {
                 project,
                 engine,
                 token: token.filter(|t| !t.is_empty()),
                 plugins,
-                now_playing,
+                show,
             };
             let index = web.join("index.html");
             let app = api::router(state)

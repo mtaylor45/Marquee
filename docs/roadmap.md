@@ -17,7 +17,7 @@ Legend: ✅ done in this repo · 🟡 partial · ⬜ not started
 * ✅ Discovery with suggested models (Govee SKU, LIFX, Hue areas, HA entities, Caséta devices, LiteTunes channels)
 * ✅ Add device wizard with placement drawing and a mode probe · ✅ setup plans + `marquee setup`
 * ✅ On/off devices (Caséta plugs, HA switches, LiteTunes outlets) with hysteresis and a 2 s minimum between switches
-* ⬜ `plugin:matter` (Matter controller via multi-admin) → Google Home, Alexa, Apple Home
+* ⬜ `plugin:matter` (Matter controller via multi-admin) → Google Home, Alexa, Apple Home — deferred to a later version
 * ⬜ Top-down (yard) placement view; today placement is drawn on the house front with a depth value
 
 ## Phase 1 — "My yard" MVP
@@ -26,8 +26,8 @@ Legend: ✅ done in this repo · 🟡 partial · ⬜ not started
 * ✅ 13 effects (target 12) · ✅ layers/blend modes · ✅ value curves
 * ✅ Degradation compiler, latency-offset scheduler, strobe safety
 * ✅ Calendar + sunset scheduler, playlists · ✅ MA client (position extrapolation, follow-mode position feed)
-* 🟡 MA show mode: latency anchor done; serving audio and telling MA to play it ⬜
-* ✅ Calibration wizard v1 (camera) · ⬜ A/V mic calibration
+* ✅ MA show mode: Marquee serves the song, MA plays it, lights anchor to the player and follow pause/seek/stop/track change (`docs/show-mode.md`)
+* ✅ Calibration wizard v1 (camera) · ✅ speaker-delay calibration (microphone + click track)
 * ⬜ Exit test on real hardware: ≤ 40 ms perceived A/V error on T1
 
 ## Phase 2 — Home integration
@@ -50,7 +50,7 @@ Legend: ✅ done in this repo · 🟡 partial · ⬜ not started
 ## Open questions (need your answers)
 1. ~~Govee models~~: H706C, H6004, H8066, H7052 (see `docs/my-yard.md`). Still open: does each support `razer`, and does the H8066 answer LAN discovery? Use the probe and discovery to find out.
 2. Is LiteTunes bridged to home Wi-Fi or only on its own AP (10.10.10.254)? (lumitunes handles this; Marquee only needs the lumitunes URL)
-3. Which MA players carry show audio (each needs A/V calibration)?
+3. Which MA players carry show audio? Each needs a speaker-delay calibration; the LiteTunes speaker is a candidate if lumitunes exposes it to MA as a DLNA player.
 4. Hue and Caséta direct (current default) or via HA?
 5. Which swarm node gets the IoT VLAN sub-interface / USB DMX?
 6. MIT clean-room (current) or GPL with xLights code reuse?

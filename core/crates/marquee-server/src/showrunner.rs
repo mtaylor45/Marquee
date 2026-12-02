@@ -9,10 +9,13 @@ use marquee_model::schedule::PlaylistItem;
 
 use crate::api::{start_sequence, PlayReq};
 use crate::calendar::{current, Site};
-use crate::engine::{Cmd, Engine};
+use crate::engine::Engine;
 use crate::project::Project;
+use crate::showmode::ShowMode;
 
-pub async fn run(project: Project, engine: Engine) {
+/// Scheduled shows use show mode on `music_assistant.player_id` when it's set
+/// and the sequence has a song; otherwise lights only.
+pub async fn run(project: Project, engine: Engine, show: ShowMode) {
     let mut cursor: (String, usize) = (String::new(), 0);
     let mut was_active = false;
     let mut tick = tokio::time::interval(Duration::from_secs(5));
@@ -38,7 +41,7 @@ pub async fn run(project: Project, engine: Engine) {
         match active {
             None => {
                 if was_active {
-                    engine.send(Cmd::Stop);
+                    show.stop().await;
                     was_active = false;
                 }
             }

@@ -33,6 +33,7 @@ chrono = { version = "0.4", default-features = false, features = ["clock", "std"
 tokio-tungstenite = "0.24"
 futures-util = "0.3"
 ureq = { version = "2", features = ["json"] }
+tower = { version = "0.5", features = ["util"] }
 
 [dev-dependencies]
 tower = { version = "0.5", features = ["util"] }

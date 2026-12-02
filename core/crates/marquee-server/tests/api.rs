@@ -1,23 +1,28 @@
-use std::sync::{Arc, Mutex};
-
 use axum::body::Body;
 use axum::http::{Request, StatusCode};
 use http_body_util::BodyExt;
 use serde_json::{json, Value};
 use tower::ServiceExt;
 
-use marquee_server::{api, demo, dry_run_factory, engine::Engine, ma, project::Project};
+use marquee_server::{api, demo, dry_run_factory, engine::Engine, project::Project};
 
 fn setup(token: Option<&str>) -> (axum::Router, Project, tempdir::Dir) {
     let dir = tempdir::Dir::new();
     let p = Project::open(&dir.0).unwrap();
     demo::write(&p).unwrap();
+    let engine = Engine::start(dry_run_factory());
     let state = api::AppState {
         plugins: marquee_server::plugins::PluginManager::new(p.clone()),
+        show: marquee_server::showmode::ShowMode::new(
+            p.clone(),
+            engine.clone(),
+            None,
+            String::new(),
+            0,
+        ),
         project: p.clone(),
-        engine: Engine::start(dry_run_factory()),
+        engine,
         token: token.map(String::from),
-        now_playing: Arc::new(Mutex::new(ma::NowPlaying::default())),
     };
     (api::router(state), p, dir)
 }

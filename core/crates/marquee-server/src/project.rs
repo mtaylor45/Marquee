@@ -36,6 +36,10 @@ pub struct Settings {
     /// Audio sink latency per player id (ms), from the A/V calibration wizard.
     #[serde(default)]
     pub audio_latency_ms: std::collections::HashMap<String, f64>,
+    /// Address speakers use to fetch show audio (e.g. `http://192.168.1.10:8070`);
+    /// guessed from the route to Music Assistant when unset.
+    #[serde(default)]
+    pub public_url: Option<String>,
     /// Out-of-process drivers: `plugin:<name>` → command line.
     #[serde(default)]
     pub plugins: std::collections::HashMap<String, PluginSpec>,
@@ -79,6 +83,7 @@ impl Default for Settings {
             music_assistant: None,
             audio_latency_ms: Default::default(),
             plugins: Default::default(),
+            public_url: None,
         }
     }
 }

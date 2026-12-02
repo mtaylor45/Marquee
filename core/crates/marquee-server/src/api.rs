@@ -20,7 +20,6 @@ use marquee_render::{render_show, DegradeOptions, StrobePolicy};
 use marquee_sched::OutputCommand;
 
 use crate::engine::{Cmd, Engine};
-use crate::ma;
 use crate::project::{Project, Settings};
 
 #[derive(Clone)]
@@ -28,8 +27,9 @@ pub struct AppState {
     pub project: Project,
     pub engine: Engine,
     pub token: Option<String>,
-    pub now_playing: ma::Shared,
     pub plugins: crate::plugins::PluginManager,
+    /// Show mode + the Music Assistant client (if configured).
+    pub show: crate::showmode::ShowMode,
 }
 
 pub struct ApiError(StatusCode, String);
@@ -73,6 +73,9 @@ pub fn router(state: AppState) -> Router {
         .route("/api/calibrate/step", post(calibrate_step))
         .route("/api/calibrate/result", post(calibrate_result))
         .route("/api/music/now", get(music_now))
+        .route("/api/music/players", get(music_players))
+        .route("/api/calibrate/audio/start", post(calibrate_audio_start))
+        .route("/api/calibrate/audio/result", post(calibrate_audio_result))
         .route("/api/analyze", post(analyze))
         .route("/api/analyze/:job", get(analyze_status))
         .route("/api/catalog", get(catalog))
@@ -96,6 +99,8 @@ pub fn router(state: AppState) -> Router {
             "/api/health",
             get(|| async { Json(json!({"ok": true, "version": env!("CARGO_PKG_VERSION")})) }),
         )
+        // Speakers can't send the API token; media links carry their own key.
+        .route("/media/:key/:file", get(media))
         .merge(api)
         .with_state(state)
 }
@@ -429,29 +434,46 @@ pub struct PlayReq {
     pub player: Option<String>,
 }
 
-pub fn start_sequence(project: &Project, engine: &Engine, r: &PlayReq) -> anyhow::Result<()> {
-    let mut seq = project.sequence(&r.sequence)?;
-    apply_master(&mut seq, project.settings()?.master_brightness);
+/// A sequence rendered and compiled for every enabled device.
+pub struct Prepared {
+    pub show: marquee_render::RenderedShow,
+    pub devices: Vec<Device>,
+    pub bridge_rates: std::collections::HashMap<String, f64>,
+    pub audio: Option<String>,
+}
+
+pub fn prepare(project: &Project, name: &str) -> anyhow::Result<Prepared> {
+    let mut seq = project.sequence(name)?;
+    let st = project.settings()?;
+    apply_master(&mut seq, st.master_brightness);
     let devices: Vec<Device> = project
         .devices()?
         .into_iter()
         .filter(|d| d.enabled)
         .collect();
-    let st = project.settings()?;
     let show = render_show(&project.layout()?, &devices, &seq, &degrade_opts(&st));
-    let latency = r
-        .player
-        .as_ref()
-        .and_then(|p| st.audio_latency_ms.get(p))
-        .copied()
-        .unwrap_or(0.0);
-    engine.send(Cmd::Play {
-        name: r.sequence.clone(),
+    Ok(Prepared {
         show,
         devices,
-        from_ms: r.from_ms,
-        audio_latency_ms: latency,
         bridge_rates: st.bridge_rates,
+        audio: seq.audio,
+    })
+}
+
+/// Lights-only playback (no audio sync).
+pub fn start_sequence(project: &Project, engine: &Engine, r: &PlayReq) -> anyhow::Result<()> {
+    let p = prepare(project, &r.sequence)?;
+    engine.send(Cmd::Play {
+        name: r.sequence.clone(),
+        show: p.show,
+        devices: p.devices,
+        from_ms: r.from_ms,
+        audio_latency_ms: 0.0,
+        bridge_rates: p.bridge_rates,
+    });
+    engine.send(Cmd::Mode {
+        mode: "lights".into(),
+        player: None,
     });
     Ok(())
 }
@@ -472,24 +494,38 @@ pub fn apply_master(seq: &mut Sequence, k: f32) {
     seq.master = Some(curve);
 }
 
+/// With `player`, show mode: Music Assistant plays the song and the lights
+/// follow it. Without, the lights run on their own timeline.
 async fn play(State(s): State<AppState>, Json(r): Json<PlayReq>) -> R<Json<Value>> {
+    if let Some(player) = r.player.clone().filter(|p| !p.is_empty()) {
+        s.show.start(&r.sequence, &player, r.from_ms).await?;
+        return Ok(Json(
+            json!({"playing": true, "mode": "show", "player": player}),
+        ));
+    }
+    s.show.stop().await;
     let (p, e) = (s.project.clone(), s.engine.clone());
     tokio::task::spawn_blocking(move || start_sequence(&p, &e, &r)).await??;
-    Ok(Json(json!({"playing": true})))
+    Ok(Json(json!({"playing": true, "mode": "lights"})))
 }
+
 async fn stop(State(s): State<AppState>) -> Json<Value> {
-    s.engine.send(Cmd::Stop);
+    s.show.stop().await;
     Json(json!({"stopped": true}))
 }
+
 #[derive(Deserialize)]
 struct SeekReq {
     position_ms: f64,
 }
-async fn seek(State(s): State<AppState>, Json(r): Json<SeekReq>) -> Json<Value> {
-    s.engine.send(Cmd::Seek(r.position_ms));
-    Json(json!({"ok": true}))
+
+async fn seek(State(s): State<AppState>, Json(r): Json<SeekReq>) -> R<Json<Value>> {
+    s.show.seek(r.position_ms).await?;
+    Ok(Json(json!({"ok": true})))
 }
+
 async fn blackout(State(s): State<AppState>) -> Json<Value> {
+    s.show.stop().await;
     s.engine.send(Cmd::Blackout);
     Json(json!({"blackout": true}))
 }
@@ -567,9 +603,138 @@ async fn calibrate_result(State(s): State<AppState>, Json(r): Json<ResultReq>) -
 }
 
 async fn music_now(State(s): State<AppState>) -> Json<Value> {
-    let np = s.now_playing.lock().unwrap().clone();
-    let pos = np.position_ms(chrono::Utc::now().timestamp_millis() as f64 / 1000.0);
-    Json(json!({"now_playing": np, "position_ms": pos}))
+    let Some(ma) = s.show.ma.as_ref() else {
+        return Json(json!({"configured": false}));
+    };
+    let np = ma.now_playing();
+    let pos = np
+        .as_ref()
+        .and_then(|p| p.position_ms(crate::ma::unix_now()));
+    Json(json!({"configured": true, "status": ma.status(), "now_playing": np, "position_ms": pos}))
+}
+
+/// Music Assistant players, with their calibrated audio latency.
+async fn music_players(State(s): State<AppState>) -> R<Json<Value>> {
+    let Some(ma) = s.show.ma.as_ref() else {
+        return Ok(Json(json!({"configured": false, "players": []})));
+    };
+    let lat = s.project.settings()?.audio_latency_ms;
+    let players: Vec<Value> = ma.players().into_iter().map(|p| json!({"player_id": p.player_id, "name": p.name, "state": p.state, "latency_ms": lat.get(&p.player_id)})).collect();
+    Ok(Json(
+        json!({"configured": true, "status": ma.status(), "default": ma.default_player, "players": players}),
+    ))
+}
+
+/// Song (or click track) for a speaker, behind an expiring key. Range
+/// requests are supported because players seek.
+async fn media(
+    State(s): State<AppState>,
+    Path((key, file)): Path<(String, String)>,
+    req: Request,
+) -> Response {
+    let file = crate::media::url_decode(&file);
+    let Some(path) = s.show.media.lookup(&key, &file) else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    use tower::ServiceExt;
+    match tower_http::services::ServeFile::new(path)
+        .oneshot(req)
+        .await
+    {
+        Ok(r) => r.into_response(),
+        Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
+    }
+}
+
+#[derive(Deserialize)]
+struct AudioCalReq {
+    player: String,
+}
+
+/// A/V calibration, step 1: play a click track on the player and report
+/// when (in server time) its position 0 happened according to MA. Clicks
+/// are at `click_start_ms + k × interval_ms`; the phone's microphone hears
+/// them later by the player's real latency.
+async fn calibrate_audio_start(
+    State(s): State<AppState>,
+    Json(r): Json<AudioCalReq>,
+) -> R<Json<Value>> {
+    let ma = s.show.ma.clone().ok_or_else(|| {
+        ApiError(
+            StatusCode::BAD_REQUEST,
+            "Music Assistant isn't set up".into(),
+        )
+    })?;
+    let path = s.project.render_dir("calibration")?.join("clicks.wav");
+    crate::project::atomic_write(&path, &crate::media::click_track(6))?;
+    s.show.stop().await;
+    let url = s.show.link_for(path)?;
+    let key = url
+        .split("/media/")
+        .nth(1)
+        .and_then(|x| x.split('/').next())
+        .unwrap_or_default()
+        .to_string();
+    let mut rx = ma.subscribe();
+    ma.call(
+        "player_queues/play_media",
+        json!({"queue_id": r.player, "media": [url], "option": "replace"}),
+    )
+    .await?;
+    let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(20);
+    loop {
+        let ev = match tokio::time::timeout_at(deadline, rx.recv()).await {
+            Err(_) => {
+                return Err(ApiError(
+                    StatusCode::GATEWAY_TIMEOUT,
+                    format!("{} didn't start playing", r.player),
+                ))
+            }
+            Ok(Err(tokio::sync::broadcast::error::RecvError::Lagged(_))) => continue,
+            Ok(Err(e)) => return Err(e.into()),
+            Ok(Ok(ev)) => ev,
+        };
+        if ev.player_id == r.player && ev.playing() && crate::showmode::is_ours(&ev, &key) {
+            if let Some(pos) = ev.position_ms(crate::ma::unix_now()) {
+                return Ok(Json(
+                    json!({"anchor_server_ms": s.engine.now_ms() - pos, "click_start_ms": crate::media::CLICK_START_MS, "interval_ms": crate::media::CLICK_INTERVAL_MS, "clicks": 6}),
+                ));
+            }
+        }
+    }
+}
+
+#[derive(Deserialize)]
+struct AudioResultReq {
+    player: String,
+    samples_ms: Vec<f64>,
+}
+
+/// A/V calibration, step 2: store the median heard-minus-expected delay.
+async fn calibrate_audio_result(
+    State(s): State<AppState>,
+    Json(r): Json<AudioResultReq>,
+) -> R<Json<Value>> {
+    let mut v: Vec<f64> = r
+        .samples_ms
+        .into_iter()
+        .filter(|x| x.is_finite() && x.abs() < 10_000.0)
+        .collect();
+    if v.len() < 3 {
+        return Err(ApiError(
+            StatusCode::BAD_REQUEST,
+            "need at least 3 clicks; move the phone closer to the speaker".into(),
+        ));
+    }
+    v.sort_by(|a, b| a.partial_cmp(b).unwrap());
+    let median = v[v.len() / 2];
+    let spread = v[v.len() - 1] - v[0];
+    let mut st = s.project.settings()?;
+    st.audio_latency_ms.insert(r.player.clone(), median);
+    s.project.save_settings(&st)?;
+    Ok(Json(
+        json!({"player": r.player, "latency_ms": median, "spread_ms": spread, "samples": v.len()}),
+    ))
 }
 
 async fn mcp(State(s): State<AppState>, Json(req): Json<Value>) -> Response {
@@ -611,10 +776,10 @@ async fn ws_session(mut sock: WebSocket, s: AppState) {
         tokio::select! {
             _ = tick.tick() => {
                 let st = s.engine.snapshot();
-                let msg = json!({"type": "status", "server_t": s.engine.now_ms(), "state": st.state, "sequence": st.sequence, "position_ms": st.position_ms, "duration_ms": st.duration_ms, "live": st.live.iter().map(|(k, v)| (k.clone(), v.iter().map(|c| c.to_hex()).collect::<Vec<_>>())).collect::<BTreeMap<_, _>>()}).to_string();
+                let msg = json!({"type": "status", "server_t": s.engine.now_ms(), "state": st.state, "sequence": st.sequence, "position_ms": st.position_ms, "duration_ms": st.duration_ms, "mode": st.mode, "player": st.player, "paused": st.paused, "live": st.live.iter().map(|(k, v)| (k.clone(), v.iter().map(|c| c.to_hex()).collect::<Vec<_>>())).collect::<BTreeMap<_, _>>()}).to_string();
                 let mut l = last.lock().unwrap().clone();
                 // Only push when something changed besides the clock.
-                let key = msg.split("\"server_t\"").next().unwrap_or("").to_string() + &st.position_ms.to_string() + &format!("{:?}", st.live);
+                let key = msg.split("\"server_t\"").next().unwrap_or("").to_string() + &st.position_ms.to_string() + &format!("{:?}", st.live) + &st.state;
                 if key != l {
                     l = key;
                     *last.lock().unwrap() = l;

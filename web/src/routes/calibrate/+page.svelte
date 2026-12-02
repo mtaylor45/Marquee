@@ -4,6 +4,7 @@
   import { onDestroy, onMount } from 'svelte';
   import { api } from '$lib/api';
   import { detectEdge } from '$lib/clock';
+  import { autoThreshold, clickDelays, detectClicks } from '$lib/clicks';
   import { live } from '$lib/live.svelte';
 
   let devices = $state<any[]>([]);
@@ -15,7 +16,60 @@
   let msg = $state('');
   let result = $state<any>(null);
 
+  // Speaker (A/V) calibration
+  let players = $state<any>({ configured: false, players: [] });
+  let speaker = $state('');
+  let spkMsg = $state('');
+  let spkRunning = $state(false);
+
+  async function measureSpeaker() {
+    if (!live.offset) { spkMsg = 'Still syncing the clock with the server; try again in a moment.'; live.syncClock(); return; }
+    spkRunning = true;
+    spkMsg = 'Starting the click track…';
+    let mic: MediaStream | null = null;
+    try {
+      mic = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
+      const ctx = new AudioContext();
+      const src = ctx.createMediaStreamSource(mic);
+      const proc = ctx.createScriptProcessor(2048, 1, 1);
+      const chunks: { t: number; data: Float32Array }[] = [];
+      proc.onaudioprocess = (e) => {
+        // Map this buffer's audio-clock time to performance.now().
+        const ts = ctx.getOutputTimestamp();
+        const perfAtCtx = (ts.performanceTime ?? performance.now()) - (ts.contextTime ?? ctx.currentTime) * 1000;
+        chunks.push({ t: perfAtCtx + e.playbackTime * 1000, data: new Float32Array(e.inputBuffer.getChannelData(0)) });
+      };
+      src.connect(proc);
+      proc.connect(ctx.destination);
+      const r = await api('/api/calibrate/audio/start', { method: 'POST', json: { player: speaker } });
+      spkMsg = 'Listening… keep the phone near the speaker and the yard quiet.';
+      const total = r.click_start_ms + r.clicks * r.interval_ms + 3500;
+      await new Promise((res) => setTimeout(res, total));
+      proc.disconnect(); src.disconnect(); await ctx.close();
+      const all = new Float32Array(chunks.reduce((n, c) => n + c.data.length, 0));
+      let o = 0;
+      for (const c of chunks) { all.set(c.data, o); o += c.data.length; }
+      const heard = detectClicks(all, ctx.sampleRate, chunks[0]?.t ?? 0, autoThreshold(all));
+      const firstClickLocal = live.toLocal(r.anchor_server_ms + r.click_start_ms)!;
+      const delays = clickDelays(heard, firstClickLocal, r.interval_ms, r.clicks);
+      if (delays.length < 3) {
+        spkMsg = `Heard ${delays.length} of ${r.clicks} clicks. Turn the speaker up or move the phone closer, then try again.`;
+      } else {
+        const res = await api('/api/calibrate/audio/result', { method: 'POST', json: { player: speaker, samples_ms: delays } });
+        spkMsg = `Saved: this speaker plays ${Math.round(res.latency_ms)} ms after Music Assistant reports (clicks varied by ${Math.round(res.spread_ms)} ms). Shows on it now start the lights that much later.`;
+        players = await api('/api/music/players');
+      }
+    } catch (e) {
+      spkMsg = `Couldn't measure: ${(e as Error).message}`;
+    } finally {
+      mic?.getTracks().forEach((t) => t.stop());
+      spkRunning = false;
+    }
+  }
+
   onMount(async () => {
+    players = await api('/api/music/players').catch(() => ({ configured: false, players: [] }));
+    speaker = players.default ?? players.players[0]?.player_id ?? '';
     devices = await api('/api/devices').catch(() => []);
     device = devices[0]?.id ?? '';
     live.syncClock(20);
@@ -77,7 +131,8 @@
   }
 </script>
 
-<h1>Calibrate a light</h1>
+<h1>Calibrate</h1>
+<h2>Light delay</h2>
 <p class="muted">Measures how long each light takes to visibly change after Marquee sends a command, so every light lands on the beat. Takes about 30 seconds per light.</p>
 
 <div class="setup">
@@ -99,7 +154,25 @@
 {#if msg}<p aria-live="polite">{msg}</p>{/if}
 {#if samples.length}<p class="muted">Samples: {samples.join(', ')} ms</p>{/if}
 
+<section class="speaker">
+  <h2>Speaker delay</h2>
+  <p class="muted">Speakers play a little after Music Assistant says they do (buffering, Wi-Fi, AirPlay adds about 2 seconds). Marquee plays a click track on the speaker and listens with this phone's microphone. Takes about 25 seconds.</p>
+  {#if players.configured}
+    <div class="toolbar">
+      <label>Speaker
+        <select bind:value={speaker}>{#each players.players as p}<option value={p.player_id}>{p.name ?? p.player_id}{p.latency_ms != null ? ` (now ${Math.round(p.latency_ms)} ms)` : ''}</option>{/each}</select>
+      </label>
+      <button class="primary" onclick={measureSpeaker} disabled={spkRunning || !speaker}>{spkRunning ? 'Measuring…' : 'Measure speaker delay'}</button>
+    </div>
+    {#if spkMsg}<p aria-live="polite">{spkMsg}</p>{/if}
+  {:else}
+    <p>Connect Music Assistant in <a href="/settings">Settings</a> first.</p>
+  {/if}
+</section>
+
 <style>
+  .speaker { margin-top: 2.5rem; }
+  .speaker label { display: grid; gap: .3rem; }
   .setup { display: flex; gap: 1.5rem; align-items: end; flex-wrap: wrap; }
   .setup label { display: grid; gap: .3rem; }
   .cam { position: relative; max-width: 480px; aspect-ratio: 4 / 3; background: var(--panel); border-radius: var(--r-lg); overflow: hidden; margin: 1rem 0; }

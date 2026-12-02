@@ -1,0 +1,59 @@
+<script lang="ts">
+  import { onMount } from 'svelte';
+  import { api } from '$lib/api';
+
+  let s = $state<any>(null);
+  let ma = $state({ url: '', token: '', player_id: '' });
+  let msg = $state('');
+
+  onMount(async () => {
+    s = await api('/api/settings');
+    if (s.music_assistant) ma = { url: s.music_assistant.url, token: s.music_assistant.token, player_id: s.music_assistant.player_id ?? '' };
+  });
+
+  async function save(ev: SubmitEvent) {
+    ev.preventDefault();
+    const body = { ...s, public_url: s.public_url || null, music_assistant: ma.url ? { url: ma.url, token: ma.token, player_id: ma.player_id || null } : null };
+    try {
+      await api('/api/settings', { method: 'PUT', json: body });
+      msg = 'Saved. Restart Marquee to connect to a changed Music Assistant address.';
+    } catch (e) { msg = `Not saved: ${(e as Error).message}`; }
+  }
+</script>
+
+<h1>Settings</h1>
+{#if s}
+  <form onsubmit={save}>
+    <section>
+      <h2>Music Assistant</h2>
+      <p class="muted">Marquee hands each song to Music Assistant, which plays it on the speaker you choose; the lights follow the speaker.</p>
+      <label>Address <input bind:value={ma.url} placeholder="ws://music-assistant.local:8095/ws" /></label>
+      <label>Long-lived token <input type="password" bind:value={ma.token} autocomplete="off" placeholder="From Music Assistant settings → Security" /></label>
+      <label>Speaker for scheduled shows <input bind:value={ma.player_id} placeholder="Music Assistant player id (optional)" /></label>
+      <label>Address speakers use to reach Marquee
+        <input bind:value={s.public_url} placeholder="Leave empty to detect, e.g. http://192.168.1.10:8070" />
+      </label>
+      <p class="muted">Speakers download the song from Marquee. If they can't reach it (different network, a proxy), set the address here.</p>
+    </section>
+    <section>
+      <h2>Location and safety</h2>
+      <div class="grid">
+        <label>Latitude <input type="number" step="0.0001" bind:value={s.latitude} /></label>
+        <label>Longitude <input type="number" step="0.0001" bind:value={s.longitude} /></label>
+        <label>Flashing limit (per second) <input type="number" min="0.5" max="8" step="0.5" bind:value={s.strobe_cap_hz} /></label>
+        <label>Master brightness <input type="range" min="0" max="1" step="0.05" bind:value={s.master_brightness} /></label>
+      </div>
+      <p class="muted">Sunset times come from the location. Flashing is never faster than 8 per second, whatever is set here.</p>
+    </section>
+    <button class="primary">Save settings</button>
+    {#if msg}<p aria-live="polite">{msg}</p>{/if}
+  </form>
+{/if}
+
+<style>
+  form { display: grid; gap: 1.5rem; max-width: 720px; }
+  section { display: grid; gap: .75rem; background: var(--panel); border-radius: var(--r-lg); padding: 1.25rem; }
+  label { display: grid; gap: .3rem; color: var(--muted); }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: .75rem; }
+  button { justify-self: start; }
+</style>

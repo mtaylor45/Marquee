@@ -18,12 +18,12 @@ bridge_id, measured_at}` per device (`marquee_model::TimingProfile`).
 4. Ten repetitions → `POST /api/calibrate/result` stores the median as
    latency and p95−median as jitter.
 
-## A/V sync (planned, phase 1)
+## Speaker delay (implemented)
 
-Same clock sync plus the microphone: the audio sink plays a click at
-timeline *t* while a light flashes at *t*; the offset calibrates each Music
-Assistant player / Snapcast client / FM transmitter
-(`settings.audio_latency_ms[player]`, already honoured by `/api/play`).
+The phone microphone measures how much later than Music Assistant reports
+each speaker actually plays a click track. The result is stored in
+`settings.audio_latency_ms[player]` and used by show mode. See
+`docs/show-mode.md`.
 
 ## Photodiode probe (planned)
 

@@ -35,6 +35,13 @@ over a second. Marquee's core is built around that:
   a tier-aware auto-sequencer; anything you edit is locked and survives
   regeneration. An MCP endpoint lets an LLM drive the same loop.
 
+## Music
+
+With Music Assistant connected, pick a speaker on the Show page. Marquee
+hands the sequence's song to Music Assistant and keeps the lights locked to
+what that speaker is playing: it follows pause, seek and stop, and it
+corrects for each speaker's measured delay. See `docs/show-mode.md`.
+
 ## Adding lights
 
 Nothing about a specific product is built into Marquee. **Devices → Add a
