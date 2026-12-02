@@ -3,82 +3,86 @@
   import { api } from '$lib/api';
 
   let devices = $state<any[]>([]);
-  let found = $state<any[] | null>(null);
-  let busy = $state(false);
+  let catalog = $state<any>({ models: [] });
   let msg = $state('');
-  let hue = $state({ bridge: '', application_id: '' });
 
   onMount(load);
-  async function load() { devices = await api('/api/devices').catch(() => []); }
-
-  async function discover() {
-    busy = true; msg = '';
-    try { found = (await api('/api/devices/discover', { method: 'POST', json: { add: true } })).found; await load(); }
-    catch (e) { msg = (e as Error).message; }
-    busy = false;
+  async function load() {
+    [devices, catalog] = await Promise.all([api('/api/devices').catch(() => []), api('/api/catalog').catch(() => ({ models: [] }))]);
   }
+  const modelOf = (d: any) => catalog.models.find((m: any) => m.id === d.config?.catalog_model);
+
   async function test(id: string) {
-    try { await api(`/api/devices/${encodeURIComponent(id)}/test`, { method: 'POST', json: { color: '#ffffff' } }); msg = `Sent white to ${id}.`; }
+    try { const r = await api(`/api/devices/${encodeURIComponent(id)}/probe`, { method: 'POST', json: {} }); msg = `Sent a test to ${id}. Expect: ${r.expect}.`; }
     catch (e) { msg = `${id}: ${(e as Error).message}`; }
   }
-  async function toggle(d: any) {
-    d.enabled = !d.enabled;
-    await api('/api/devices', { method: 'PUT', json: devices });
+  async function patch(id: string, body: object) {
+    try { await api(`/api/devices/${encodeURIComponent(id)}`, { method: 'PATCH', json: body }); await load(); }
+    catch (e) { msg = `${id}: ${(e as Error).message}`; }
   }
-  async function pairHue() {
-    try {
-      const r = await api('/api/hue/pair', { method: 'POST', json: { bridge: hue.bridge } });
-      const ok = Array.isArray(r) ? r[0]?.success : null;
-      if (ok) { hue.application_id = ok.username; msg = `Paired. Application key ${ok.username}; client key ${ok.clientkey}. Add both to the Hue device's settings.`; }
-      else msg = `Bridge said: ${JSON.stringify(r)}. Press the link button on the bridge, then try again.`;
-    } catch (e) { msg = (e as Error).message; }
+  async function remove(d: any) {
+    if (!confirm(`Remove ${d.name}? Its place in the layout goes too; effects that targeted it stop doing anything.`)) return;
+    await api(`/api/devices/${encodeURIComponent(d.id)}`, { method: 'DELETE' });
+    msg = `Removed ${d.name}.`;
+    await load();
   }
+  async function resolve(eco: string) {
+    try { const r = await api(`/api/ecosystems/${eco}/resolve`, { method: 'POST' }); msg = r.assigned.length ? `Found addresses for ${r.assigned.map((a: any) => a[0]).join(', ')}.` : 'No new matches found.'; await load(); }
+    catch (e) { msg = (e as Error).message; }
+  }
+  const waiting = $derived(devices.filter((d) => d.address === 'discover'));
+  const waitingEcos = $derived([...new Set(waiting.map((d) => d.config?.connection).filter(Boolean))] as string[]);
+  const ecoName = (id: string) => catalog.ecosystems?.find((e: any) => e.id === id)?.name ?? id;
 </script>
 
-<h1>Devices</h1>
-<p class="muted">Every light gets a tier from how fast it can really change. Effects are compiled down to what each tier can show, and calibration replaces these starting numbers with measured ones.</p>
-
-<div class="toolbar">
-  <button class="primary" onclick={discover} disabled={busy}>{busy ? 'Searching…' : 'Find Govee and LIFX lights'}</button>
+<div class="head">
+  <h1>Devices</h1>
+  <a class="add" href="/devices/add">Add a device</a>
 </div>
+<p class="muted">Each light gets a tier from how fast it can really change. Effects are compiled down to what each tier can show, and calibration replaces these starting numbers with measured ones.</p>
+
+{#if waiting.length}
+  <p class="notice">{waiting.length} device{waiting.length > 1 ? 's are' : ' is'} waiting to be found on the network ({waiting.map((d) => d.name).join(', ')}).
+    {#each waitingEcos as e}<button onclick={() => resolve(e)}>Find {ecoName(e)} devices</button>{/each}</p>
+{/if}
 {#if msg}<p aria-live="polite">{msg}</p>{/if}
-{#if found}<p class="muted">Found {found.length} on the network; new ones were added below.</p>{/if}
 
 <div class="scroll">
 <table>
-  <thead><tr><th>Light</th><th>Driver</th><th>Tier</th><th>Max rate</th><th>Latency</th><th>Calibrated</th><th></th></tr></thead>
+  <thead><tr><th>Light</th><th>Model</th><th>Mode</th><th>Tier</th><th>Latency</th><th>Calibrated</th><th></th></tr></thead>
   <tbody>
     {#each devices as d (d.id)}
+      {@const m = modelOf(d)}
       <tr class:off={!d.enabled}>
-        <td><strong>{d.name}</strong><br /><span class="muted">{d.address}</span></td>
-        <td>{d.driver}{d.config?.mode ? ` (${d.config.mode})` : ''}</td>
+        <td><strong>{d.name}</strong><br /><span class="muted">{d.address === 'discover' ? 'Not found yet' : d.address || d.config?.channel || ''}</span></td>
+        <td>{d.model ?? m?.name ?? d.driver}</td>
+        <td>
+          {#if m && m.modes.length > 1}
+            <select value={d.config.mode} onchange={(e) => patch(d.id, { mode: (e.target as HTMLSelectElement).value })} aria-label="Mode for {d.name}">
+              {#each m.modes as md}<option value={md.mode}>{md.mode}</option>{/each}
+            </select>
+          {:else}{d.config?.mode ?? '—'}{/if}
+        </td>
         <td><span class="tier {d.tier}">{d.tier}</span></td>
-        <td>{d.timing.max_rate_hz} Hz</td>
         <td>{Math.round(d.timing.transport_latency_ms + d.timing.device_response_ms)} ms</td>
         <td>{d.timing.measured_at ? new Date(d.timing.measured_at * 1000).toLocaleDateString() : 'Estimate'}</td>
         <td class="row-actions">
-          <button onclick={() => test(d.id)}>Flash white</button>
-          <button onclick={() => toggle(d)}>{d.enabled ? 'Disable' : 'Enable'}</button>
+          <button onclick={() => test(d.id)} disabled={d.address === 'discover'}>Test</button>
+          <button onclick={() => patch(d.id, { enabled: !d.enabled })}>{d.enabled ? 'Disable' : 'Enable'}</button>
+          <button onclick={() => remove(d)}>Remove</button>
         </td>
       </tr>
     {/each}
   </tbody>
 </table>
 </div>
-
-<section>
-  <h2>Pair a Hue bridge</h2>
-  <p class="muted">Press the round link button on the bridge, then pair within 30 seconds. Use a dedicated entertainment area for the show: lights in a streaming area ignore other commands until the show ends.</p>
-  <div class="toolbar">
-    <input bind:value={hue.bridge} placeholder="Bridge IP, e.g. 192.168.40.2" aria-label="Hue bridge address" />
-    <button onclick={pairHue} disabled={!hue.bridge}>Pair bridge</button>
-  </div>
-</section>
+{#if devices.length === 0}<p>No devices yet. <a href="/devices/add">Add your first light</a>.</p>{/if}
 
 <style>
-  .toolbar { display: flex; gap: .5rem; flex-wrap: wrap; margin: 1rem 0; }
+  .head { display: flex; justify-content: space-between; align-items: center; gap: 1rem; flex-wrap: wrap; }
+  .add { background: var(--bulb); color: #241a00; font-weight: 700; padding: .6rem 1rem; border-radius: var(--r-sm); text-decoration: none; }
+  .notice { background: var(--panel); border-left: 3px solid var(--bulb); padding: .75rem 1rem; display: flex; gap: 1rem; align-items: center; flex-wrap: wrap; }
   .scroll { overflow-x: auto; }
   tr.off { opacity: .5; }
   .row-actions { display: flex; gap: .4rem; flex-wrap: wrap; }
-  section { margin-top: 2.5rem; }
 </style>

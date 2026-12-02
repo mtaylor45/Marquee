@@ -13,6 +13,7 @@ fn setup(token: Option<&str>) -> (axum::Router, Project, tempdir::Dir) {
     let p = Project::open(&dir.0).unwrap();
     demo::write(&p).unwrap();
     let state = api::AppState {
+        plugins: marquee_server::plugins::PluginManager::new(p.clone()),
         project: p.clone(),
         engine: Engine::start(dry_run_factory()),
         token: token.map(String::from),
@@ -107,8 +108,10 @@ async fn preview_shows_degradation_per_tier() {
             .unwrap()
             .to_string()
     };
-    assert_eq!(kind("tree-px"), "frames");
-    assert_eq!(kind("porch"), "cues");
+    assert_eq!(kind("roof"), "frames");
+    assert_eq!(kind("sconce-porch-l"), "frames");
+    assert_eq!(kind("strings-left"), "cues");
+    assert_eq!(kind("outlet-1"), "cues");
     assert_eq!(kind("litetunes"), "cues");
 }
 
@@ -125,7 +128,8 @@ async fn fseq_export_parses() {
     assert_eq!(s, StatusCode::OK);
     let f = marquee_fseq::Fseq::from_bytes(&b).unwrap();
     assert_eq!(f.frames, 1280);
-    assert!(f.channels >= 300);
+    // T1 devices: roof (20 segments) + path lights (15) → 35 × RGB.
+    assert_eq!(f.channels, 105);
 }
 
 #[tokio::test]
@@ -141,7 +145,7 @@ async fn play_and_stop_dry_run() {
     let v = js(&call(&app, "GET", "/api/status", None).await.1);
     assert_eq!(v["engine"]["state"], "playing");
     assert!(v["engine"]["sent"].as_u64().unwrap() > 0);
-    assert!(v["engine"]["live"]["tree-px"].is_array());
+    assert!(v["engine"]["live"]["roof"].is_array());
     call(&app, "POST", "/api/stop", Some(json!({}))).await;
     tokio::time::sleep(std::time::Duration::from_millis(400)).await;
     assert_eq!(
@@ -210,7 +214,7 @@ async fn calibration_result_updates_profile() {
         &app,
         "POST",
         "/api/calibrate/result",
-        Some(json!({"device": "sconce-l", "samples_ms": [52, 48, 50, 51, 49, 120]})),
+        Some(json!({"device": "sconce-porch-l", "samples_ms": [52, 48, 50, 51, 49, 120]})),
     )
     .await;
     assert_eq!(s, StatusCode::OK, "{}", String::from_utf8_lossy(&b));
@@ -218,8 +222,126 @@ async fn calibration_result_updates_profile() {
         .devices()
         .unwrap()
         .into_iter()
-        .find(|d| d.id == "sconce-l")
+        .find(|d| d.id == "sconce-porch-l")
         .unwrap();
     assert_eq!(d.timing.transport_latency_ms, 51.0);
     assert!(d.timing.measured_at.is_some());
+}
+
+#[tokio::test]
+async fn catalog_lists_ecosystems_and_planned_ones() {
+    let (app, _, _d) = setup(None);
+    let v = js(&call(&app, "GET", "/api/catalog", None).await.1);
+    let ecos = v["ecosystems"].as_array().unwrap();
+    let get = |id: &str| ecos.iter().find(|e| e["id"] == id).unwrap().clone();
+    assert_eq!(get("govee")["status"], "available");
+    assert_eq!(get("matter")["status"], "planned");
+    assert!(v["models"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|m| m["id"] == "govee-h706c"));
+    // Planned ecosystems refuse to connect.
+    let (s, _) = call(
+        &app,
+        "POST",
+        "/api/ecosystems/google-home/connect",
+        Some(json!({})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
+async fn add_patch_probe_and_remove_a_device() {
+    let (app, p, _d) = setup(None);
+    let req = json!({"id": "garage", "name": "Garage strip", "model": "govee-generic-strip", "address": "127.0.0.1:9", "cells": 6,
+        "placement": {"geometry": "line", "from": {"x": 0, "y": 3}, "to": {"x": 5, "y": 3}}});
+    let (s, b) = call(&app, "POST", "/api/devices/add", Some(req.clone())).await;
+    assert_eq!(s, StatusCode::OK, "{}", String::from_utf8_lossy(&b));
+    assert_eq!(
+        call(&app, "POST", "/api/devices/add", Some(req)).await.0,
+        StatusCode::CONFLICT
+    );
+    assert!(p.layout().unwrap().fixture("garage").is_some());
+
+    let v = js(&call(
+        &app,
+        "PATCH",
+        "/api/devices/garage",
+        Some(json!({"mode": "ptreal"})),
+    )
+    .await
+    .1);
+    assert_eq!(v["device"]["tier"], "T2");
+    assert_eq!(v["device"]["config"]["mode"], "ptreal");
+    assert_eq!(
+        call(
+            &app,
+            "PATCH",
+            "/api/devices/garage",
+            Some(json!({"mode": "laser"}))
+        )
+        .await
+        .0,
+        StatusCode::BAD_REQUEST
+    );
+
+    let (s, b) = call(
+        &app,
+        "POST",
+        "/api/devices/garage/probe",
+        Some(json!({"mode": "razer"})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK, "{}", String::from_utf8_lossy(&b));
+    assert!(js(&b)["expect"].as_str().unwrap().contains("Red"));
+
+    assert_eq!(
+        call(&app, "DELETE", "/api/devices/garage", None).await.0,
+        StatusCode::OK
+    );
+    assert!(p.layout().unwrap().fixture("garage").is_none());
+    assert!(!p.devices().unwrap().iter().any(|d| d.id == "garage"));
+}
+
+#[tokio::test]
+async fn lumitunes_connection_is_injected_not_stored() {
+    let (app, p, _d) = setup(None);
+    // A stand-in lumitunes server.
+    let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = l.local_addr().unwrap();
+    tokio::spawn(async move {
+        axum::serve(
+            l,
+            axum::Router::new().route(
+                "/api/state",
+                axum::routing::get(|| async { axum::Json(json!({"light": {"on": false}})) }),
+            ),
+        )
+        .await
+        .unwrap();
+    });
+    let (s, b) = call(
+        &app,
+        "POST",
+        "/api/ecosystems/lumitunes/connect",
+        Some(json!({"url": format!("http://{addr}"), "token": "t0k"})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK, "{}", String::from_utf8_lossy(&b));
+    assert_eq!(js(&b)["connection"]["token"], "********");
+    let raw = std::fs::read_to_string(p.root.join("devices.json")).unwrap();
+    assert!(!raw.contains("t0k"), "secrets stay out of devices.json");
+    let merged = p.devices_with_connections().unwrap();
+    let outlet = merged.iter().find(|d| d.id == "outlet-2").unwrap();
+    assert_eq!(outlet.config["token"], "t0k");
+    assert_eq!(outlet.config["url"], format!("http://{addr}"));
+    let v = js(
+        &call(&app, "GET", "/api/ecosystems/lumitunes/discover", None)
+            .await
+            .1,
+    );
+    let c = v["candidates"].as_array().unwrap();
+    assert_eq!(c.len(), 8);
 }

@@ -52,3 +52,13 @@ arrives before the previous one was delivered, drop the older one
 
 Reference plugins: `drivers/lumitunes` (TS), `drivers/leap` (Python),
 `drivers/ha-entity` (Python).
+
+## Plugin-specific methods
+
+The Python SDK routes any other method `foo` to `rpc_foo(params)` on the
+plugin, e.g. the Caséta plugin's `list_devices`. For plugs, relays and
+switches, `marquee_sdk.OnOffGate` turns levels into on/off, with hysteresis
+and a minimum time between switches.
+
+Connection parameters (tokens, URLs, certificates) arrive in
+`device.config` on `open`; they are never stored in `devices.json`.

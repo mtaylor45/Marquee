@@ -1,0 +1,26 @@
+[
+  {
+    "id": "ha-color-light", "ecosystem": "home-assistant", "make": "", "model": "", "name": "Colour light (Zigbee, Z-Wave, Matter…)", "match": ["light:rgb", "light:hs", "light:xy", "light:rgbw", "light:rgbww"], "kind": "generic_light",
+    "modes": [{ "mode": "light", "tier": "T3", "max_rate_hz": 1, "latency_ms": 400 }],
+    "capabilities": [{ "kind": "onoff" }, { "kind": "dimmer" }, { "kind": "rgb" }],
+    "cells": { "default": 1, "min": 1, "max": 1, "label": "Light", "configurable": false },
+    "placement": { "fixture": "single", "geometry": "point" },
+    "support": { "level": "official", "source": "Home Assistant light services", "notes": "For several Zigbee bulbs, add a ZHA or Zigbee2MQTT group entity rather than each bulb: one group command changes them together without flooding the mesh." }
+  },
+  {
+    "id": "ha-dimmable-light", "ecosystem": "home-assistant", "make": "", "model": "", "name": "Dimmable light", "match": ["light:brightness", "light:color_temp"], "kind": "dimmer",
+    "modes": [{ "mode": "light", "tier": "T3", "max_rate_hz": 1, "latency_ms": 400 }],
+    "capabilities": [{ "kind": "onoff" }, { "kind": "dimmer" }],
+    "cells": { "default": 1, "min": 1, "max": 1, "label": "Light", "configurable": false },
+    "placement": { "fixture": "single", "geometry": "point" },
+    "support": { "level": "official", "source": "Home Assistant light services", "notes": "" }
+  },
+  {
+    "id": "ha-switch", "ecosystem": "home-assistant", "make": "", "model": "", "name": "Switch or smart plug (on/off)", "match": ["switch", "light:onoff"], "kind": "generic_switch",
+    "modes": [{ "mode": "switch", "tier": "T4", "max_rate_hz": 0.5, "latency_ms": 400 }],
+    "capabilities": [{ "kind": "onoff" }],
+    "cells": { "default": 1, "min": 1, "max": 1, "label": "Outlet", "configurable": false },
+    "placement": { "fixture": "single", "geometry": "point" },
+    "support": { "level": "official", "source": "Home Assistant switch services", "notes": "Marquee waits at least 2 seconds between switches." }
+  }
+]

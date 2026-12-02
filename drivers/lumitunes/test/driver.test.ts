@@ -1,27 +1,45 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
-import { apply, decide } from '../index.ts';
+import { apply, configure, decide, relayDecision } from '../index.ts';
 
-test('cue → preset mapping', () => {
-  assert.deepEqual(decide({ kind: 'cue', level: 100, preset: 7, color: { r: 0, g: 0, b: 0 } }), { on: true, effect: 7 });
-  assert.deepEqual(decide({ kind: 'cue', level: 0, preset: null, color: { r: 0, g: 0, b: 0 } }), { on: false, effect: null });
+const cue = (level: number, preset: number | null = null) => ({ kind: 'cue' as const, level, preset, color: { r: 255, g: 255, b: 255 } });
+
+test('cue → preset mapping and relay hysteresis', () => {
+  assert.deepEqual(decide(cue(100, 7)), { on: true, effect: 7 });
+  assert.deepEqual(decide(cue(0)), { on: false, effect: null });
   assert.equal(decide({ kind: 'frame', cells: [{ r: 128, g: 0, b: 0 }] }).effect, 5);
+  assert.equal(relayDecision(undefined, cue(80)), true);
+  assert.equal(relayDecision(true, cue(20)), null, 'stays on inside the band');
+  assert.equal(relayDecision(true, cue(5)), false);
 });
 
-test('posts power and effect to the lumitunes API, skipping no-ops', async () => {
+async function fakeLumitunes() {
   const calls: string[] = [];
   const srv = createServer((req, res) => {
     let b = '';
     req.on('data', (c) => (b += c));
-    req.on('end', () => { calls.push(`${req.url} ${b}`); res.end('{}'); });
+    req.on('end', () => { calls.push(`${req.url} ${b} ${req.headers.authorization ?? ''}`.trim()); res.end('{}'); });
   });
   await new Promise<void>((r) => srv.listen(0, '127.0.0.1', () => r()));
   const { port } = srv.address() as { port: number };
-  const base = `http://127.0.0.1:${port}`;
-  await apply('lt', base, { kind: 'cue', level: 80, preset: 3, color: { r: 1, g: 1, b: 1 } });
-  await apply('lt', base, { kind: 'cue', level: 80, preset: 3, color: { r: 1, g: 1, b: 1 } });
+  return { calls, srv, base: `http://127.0.0.1:${port}` };
+}
+
+test('light: power and effect, skipping no-ops', async () => {
+  const { calls, srv, base } = await fakeLumitunes();
+  await apply('lt', base, cue(80, 3));
+  await apply('lt', base, cue(80, 3));
   await apply('lt', base, { kind: 'blackout' });
   srv.close();
   assert.deepEqual(calls, ['/api/light/power {"on":true}', '/api/light/effect {"n":3}', '/api/light/power {"on":false}']);
+});
+
+test('outlet: uses the connection URL and token from config', async () => {
+  const { calls, srv, base } = await fakeLumitunes();
+  configure('outlet-4', { channel: 'relay:4', url: base, token: 'tk' });
+  await apply('outlet-4', '', cue(90));
+  await apply('outlet-4', '', { kind: 'blackout' });
+  srv.close();
+  assert.deepEqual(calls, ['/api/relays/4 {"on":true} Bearer tk', '/api/relays/4 {"on":false} Bearer tk']);
 });

@@ -21,7 +21,7 @@
   onMount(async () => {
     live.connect();
     if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('/sw.js');
-    devices = await api('/api/devices').catch(() => []);
+    devices = (await api('/api/devices').catch(() => [])).filter((d: any) => d.config?.kind !== 'audio');
   });
 
   async function blackout() {

@@ -11,6 +11,15 @@ Legend: ✅ done in this repo · 🟡 partial · ⬜ not started
 * 🟡 Snapshot/restore: razer/Hue streams released on close; full state snapshot ⬜
 * ⬜ Images built and deployed on the swarm (Dockerfiles written, not built here)
 
+## Ecosystems and device setup
+* ✅ Data-driven catalog (`catalog/`): ecosystems + models, project overrides, custom models via API
+* ✅ Connect/pair per ecosystem (Hue link button, Caséta button pairing, HA token, lumitunes URL); secrets in `connections.json`, injected at runtime
+* ✅ Discovery with suggested models (Govee SKU, LIFX, Hue areas, HA entities, Caséta devices, LiteTunes channels)
+* ✅ Add device wizard with placement drawing and a mode probe · ✅ setup plans + `marquee setup`
+* ✅ On/off devices (Caséta plugs, HA switches, LiteTunes outlets) with hysteresis and a 2 s minimum between switches
+* ⬜ `plugin:matter` (Matter controller via multi-admin) → Google Home, Alexa, Apple Home
+* ⬜ Top-down (yard) placement view; today placement is drawn on the house front with a depth value
+
 ## Phase 1 — "My yard" MVP
 * ✅ Govee colorwc / razer / ptReal drivers · ✅ Hue Entertainment (DTLS PSK, pairing, start/stop) · ✅ LIFX bulb + multizone
 * ✅ Timeline editor with timing tracks, layers, effects, palettes, brightness curves, beat snapping
@@ -39,8 +48,8 @@ Legend: ✅ done in this repo · 🟡 partial · ⬜ not started
 * ⬜ 50+ effects, DMX/OFL moving heads, Art-Net/OPC/KiNET/ZCPP/serial, controller auto-config, matrix text/video
 
 ## Open questions (need your answers)
-1. Govee models of the spotlights, pathway lights and Permanent Lights Pro (razer support → T1 vs T2).
-2. Is LiteTunes bridged to home Wi-Fi or only on its own AP (10.10.10.254)?
+1. ~~Govee models~~: H706C, H6004, H8066, H7052 (see `docs/my-yard.md`). Still open: does each support `razer`, and does the H8066 answer LAN discovery? Use the probe and discovery to find out.
+2. Is LiteTunes bridged to home Wi-Fi or only on its own AP (10.10.10.254)? (lumitunes handles this; Marquee only needs the lumitunes URL)
 3. Which MA players carry show audio (each needs A/V calibration)?
 4. Hue and Caséta direct (current default) or via HA?
 5. Which swarm node gets the IoT VLAN sub-interface / USB DMX?

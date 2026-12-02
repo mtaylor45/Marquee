@@ -56,7 +56,9 @@ def palette_for(analysis: dict, override: list[str] | None) -> list[dict]:
 
 def fixture_tiers(layout: dict, devices: list[dict]) -> dict[str, str]:
     """Worst (slowest) tier among the devices each fixture maps to."""
-    dev_tier = {d["id"]: d.get("tier", "T3") for d in devices if d.get("enabled", True)}
+    # Speakers and other non-light devices get no effects.
+    dev_tier = {d["id"]: d.get("tier", "T3") for d in devices
+                if d.get("enabled", True) and (d.get("config") or {}).get("kind") != "audio"}
     out = {}
     for f in layout.get("fixtures", []):
         tiers = [dev_tier[m["device"]] for m in f.get("map", []) if m["device"] in dev_tier]

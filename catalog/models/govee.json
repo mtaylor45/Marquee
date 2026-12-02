@@ -1,0 +1,107 @@
+[
+  {
+    "id": "govee-h706c",
+    "ecosystem": "govee",
+    "make": "Govee",
+    "model": "H706C",
+    "name": "Permanent Outdoor Lights Pro (200 ft)",
+    "match": ["H706C"],
+    "kind": "pixel_strip",
+    "modes": [
+      { "mode": "razer", "tier": "T1", "needs_probe": true },
+      { "mode": "ptreal", "tier": "T2" },
+      { "mode": "colorwc", "tier": "T2" }
+    ],
+    "capabilities": [{ "kind": "onoff" }, { "kind": "dimmer" }, { "kind": "rgb" }, { "kind": "cct", "min_k": 2700, "max_k": 6500 }],
+    "cells": { "default": 20, "min": 1, "max": 255, "label": "Segments", "configurable": true },
+    "placement": { "fixture": "roofline", "geometry": "polyline", "length_m": 61 },
+    "support": {
+      "level": "community",
+      "source": "LAN control listed by openHAB's Govee binding and homebridge-govee (v10.2.0)",
+      "notes": "Segment count isn't published for this model; set it to what the Govee app shows. Use the Probe step to check per-segment streaming (razer). Govee says the newer black H706C revision can't be joined to the older one."
+    }
+  },
+  {
+    "id": "govee-h6004",
+    "ecosystem": "govee",
+    "make": "Govee",
+    "model": "H6004",
+    "name": "Smart Wi-Fi bulb",
+    "match": ["H6004"],
+    "kind": "bulb",
+    "modes": [{ "mode": "colorwc", "tier": "T2" }],
+    "capabilities": [{ "kind": "onoff" }, { "kind": "dimmer" }, { "kind": "rgb" }, { "kind": "cct", "min_k": 2700, "max_k": 6500 }],
+    "cells": { "default": 1, "min": 1, "max": 1, "label": "Bulb", "configurable": false },
+    "placement": { "fixture": "single", "geometry": "point" },
+    "support": { "level": "community", "source": "LAN control added in homebridge-govee v10.3.0", "notes": "" }
+  },
+  {
+    "id": "govee-h8066",
+    "ecosystem": "govee",
+    "make": "Govee",
+    "model": "H8066",
+    "name": "Smart Outdoor Spotlight",
+    "match": ["H8066"],
+    "kind": "spotlight",
+    "modes": [{ "mode": "colorwc", "tier": "T2", "needs_probe": true }],
+    "capabilities": [{ "kind": "onoff" }, { "kind": "dimmer" }, { "kind": "rgb" }, { "kind": "cct", "min_k": 2700, "max_k": 6500 }],
+    "cells": { "default": 1, "min": 1, "max": 1, "label": "Spotlight", "configurable": false },
+    "placement": { "fixture": "single", "geometry": "point" },
+    "support": {
+      "level": "unverified",
+      "source": "Matter-certified per the CSA product listing; no LAN control listing found",
+      "notes": "If it doesn't show up when Marquee searches for Govee lights, add it through Home Assistant's Matter integration instead (see alternatives)."
+    },
+    "alternatives": ["home-assistant/ha-color-light"]
+  },
+  {
+    "id": "govee-h7052",
+    "ecosystem": "govee",
+    "make": "Govee",
+    "model": "H7052",
+    "name": "Outdoor Ground Lights 2 (50 ft)",
+    "match": ["H7052"],
+    "kind": "ground_lights",
+    "modes": [
+      { "mode": "razer", "tier": "T1", "needs_probe": true },
+      { "mode": "ptreal", "tier": "T2" },
+      { "mode": "colorwc", "tier": "T2" }
+    ],
+    "capabilities": [{ "kind": "onoff" }, { "kind": "dimmer" }, { "kind": "rgb" }],
+    "cells": { "default": 15, "min": 1, "max": 30, "label": "Lights in the run", "configurable": true },
+    "placement": { "fixture": "line", "geometry": "polyline", "length_m": 15 },
+    "support": { "level": "community", "source": "LAN control added in homebridge-govee v10.6.0; 15 fixtures per a third-party review", "notes": "The included power adapter is rated for indoor use; keep it covered." }
+  },
+  {
+    "id": "govee-generic-strip",
+    "ecosystem": "govee",
+    "make": "Govee",
+    "model": "",
+    "name": "Other Govee strip or string",
+    "match": [],
+    "kind": "pixel_strip",
+    "modes": [
+      { "mode": "razer", "tier": "T1", "needs_probe": true },
+      { "mode": "ptreal", "tier": "T2" },
+      { "mode": "colorwc", "tier": "T2" }
+    ],
+    "capabilities": [{ "kind": "onoff" }, { "kind": "dimmer" }, { "kind": "rgb" }],
+    "cells": { "default": 10, "min": 1, "max": 255, "label": "Segments", "configurable": true },
+    "placement": { "fixture": "line", "geometry": "line" },
+    "support": { "level": "unverified", "source": "", "notes": "Probe to find the best mode." }
+  },
+  {
+    "id": "govee-generic-light",
+    "ecosystem": "govee",
+    "make": "Govee",
+    "model": "",
+    "name": "Other Govee light",
+    "match": [],
+    "kind": "generic_light",
+    "modes": [{ "mode": "colorwc", "tier": "T2" }],
+    "capabilities": [{ "kind": "onoff" }, { "kind": "dimmer" }, { "kind": "rgb" }],
+    "cells": { "default": 1, "min": 1, "max": 1, "label": "Light", "configurable": false },
+    "placement": { "fixture": "single", "geometry": "point" },
+    "support": { "level": "unverified", "source": "", "notes": "" }
+  }
+]

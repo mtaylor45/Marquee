@@ -29,6 +29,7 @@ pub struct AppState {
     pub engine: Engine,
     pub token: Option<String>,
     pub now_playing: ma::Shared,
+    pub plugins: crate::plugins::PluginManager,
 }
 
 pub struct ApiError(StatusCode, String);
@@ -74,8 +75,19 @@ pub fn router(state: AppState) -> Router {
         .route("/api/music/now", get(music_now))
         .route("/api/analyze", post(analyze))
         .route("/api/analyze/:job", get(analyze_status))
-        .route("/api/hue/pair", post(hue_pair))
-        .route("/api/hue/areas", post(hue_areas))
+        .route("/api/catalog", get(catalog))
+        .route("/api/catalog/models", post(add_custom_model))
+        .route("/api/ecosystems/:id/connect", post(eco_connect))
+        .route("/api/ecosystems/:id", axum::routing::delete(eco_disconnect))
+        .route("/api/ecosystems/:id/discover", get(eco_discover))
+        .route("/api/ecosystems/:id/resolve", post(eco_resolve))
+        .route("/api/setup/apply", post(setup_apply))
+        .route("/api/devices/add", post(add_device))
+        .route(
+            "/api/devices/:id",
+            axum::routing::patch(update_device).delete(remove_device),
+        )
+        .route("/api/devices/:id/probe", post(probe_device))
         .route("/mcp", post(mcp))
         .route("/ws", get(ws))
         .layer(middleware::from_fn_with_state(state.clone(), auth));
@@ -621,76 +633,6 @@ async fn ws_session(mut sock: WebSocket, s: AppState) {
     }
 }
 
-#[derive(Deserialize)]
-#[cfg_attr(not(feature = "hue"), allow(dead_code))]
-struct HueReq {
-    bridge: String,
-    #[serde(default)]
-    application_id: Option<String>,
-}
-
-fn http_body(raw: &str) -> &str {
-    raw.split_once("\r\n\r\n").map(|(_, b)| b).unwrap_or(raw)
-}
-
-/// Hue pairing: press the bridge link button, then call this. Returns the
-/// application key (`username`) and `clientkey` for Entertainment streaming.
-async fn hue_pair(Json(r): Json<HueReq>) -> R<Json<Value>> {
-    #[cfg(feature = "hue")]
-    {
-        let raw = tokio::task::spawn_blocking(move || {
-            marquee_drivers::hue::dtls::https(
-                &r.bridge,
-                "POST",
-                "/api",
-                "",
-                r#"{"devicetype":"marquee#server","generateclientkey":true}"#,
-            )
-        })
-        .await??;
-        let v: Value = serde_json::from_str(http_body(&raw).trim())
-            .map_err(|e| ApiError(StatusCode::BAD_GATEWAY, e.to_string()))?;
-        Ok(Json(v))
-    }
-    #[cfg(not(feature = "hue"))]
-    {
-        let _ = (r, http_body(""));
-        Err(ApiError(
-            StatusCode::NOT_IMPLEMENTED,
-            "built without hue support".into(),
-        ))
-    }
-}
-
-/// List entertainment configurations (areas) and their channels.
-async fn hue_areas(Json(r): Json<HueReq>) -> R<Json<Value>> {
-    #[cfg(feature = "hue")]
-    {
-        let key = r.application_id.clone().unwrap_or_default();
-        let raw = tokio::task::spawn_blocking(move || {
-            marquee_drivers::hue::dtls::https(
-                &r.bridge,
-                "GET",
-                "/clip/v2/resource/entertainment_configuration",
-                &key,
-                "",
-            )
-        })
-        .await??;
-        let v: Value = serde_json::from_str(http_body(&raw).trim())
-            .map_err(|e| ApiError(StatusCode::BAD_GATEWAY, e.to_string()))?;
-        Ok(Json(v))
-    }
-    #[cfg(not(feature = "hue"))]
-    {
-        let _ = r;
-        Err(ApiError(
-            StatusCode::NOT_IMPLEMENTED,
-            "built without hue support".into(),
-        ))
-    }
-}
-
 #[derive(Deserialize, serde::Serialize)]
 struct AnalyzeReq {
     /// File name under `<project>/audio/`.
@@ -739,4 +681,253 @@ async fn analyze_status(State(s): State<AppState>, Path(job): Path<String>) -> R
         Ok(t) => Ok(Json(serde_json::from_str(&t)?)),
         Err(_) => Err(ApiError(StatusCode::NOT_FOUND, "unknown job".into())),
     }
+}
+
+// ---------------------------------------------------------------------------
+// Ecosystems, catalog and device setup
+// ---------------------------------------------------------------------------
+
+/// Catalog with each ecosystem's connection state (secrets masked).
+async fn catalog(State(s): State<AppState>) -> R<Json<Value>> {
+    let cat = s.project.catalog()?;
+    let conns = s.project.connections()?;
+    let ecos: Vec<Value> = cat
+        .ecosystems
+        .iter()
+        .map(|e| {
+            let c = conns
+                .get(&e.id)
+                .cloned()
+                .map(|m| crate::ecosystems::mask(&cat, &e.id, m));
+            let mut v = serde_json::to_value(e).unwrap_or_default();
+            v["connected"] = json!(c.is_some());
+            v["connection"] = json!(c);
+            v["models"] = json!(cat.models_for(&e.id).len());
+            v
+        })
+        .collect();
+    Ok(Json(json!({"ecosystems": ecos, "models": cat.models})))
+}
+
+/// Save a user-defined model to `<project>/catalog/models/custom.json`.
+async fn add_custom_model(
+    State(s): State<AppState>,
+    Json(m): Json<marquee_model::catalog::ModelSpec>,
+) -> R<Json<Value>> {
+    let dir = s.project.root.join("catalog").join("models");
+    std::fs::create_dir_all(&dir)?;
+    let path = dir.join("custom.json");
+    let mut list: Vec<marquee_model::catalog::ModelSpec> = if path.exists() {
+        serde_json::from_str(&std::fs::read_to_string(&path)?)?
+    } else {
+        vec![]
+    };
+    list.retain(|x| x.id != m.id);
+    list.push(m);
+    crate::project::atomic_write(&path, serde_json::to_string_pretty(&list)?.as_bytes())?;
+    let problems = s.project.catalog()?.check();
+    if !problems.is_empty() {
+        return Err(ApiError(StatusCode::BAD_REQUEST, problems.join("; ")));
+    }
+    Ok(Json(json!({"saved": true})))
+}
+
+async fn eco_connect(
+    State(s): State<AppState>,
+    Path(id): Path<String>,
+    Json(params): Json<serde_json::Map<String, Value>>,
+) -> R<Json<Value>> {
+    let (p, pl) = (s.project.clone(), s.plugins.clone());
+    let stored =
+        tokio::task::spawn_blocking(move || crate::ecosystems::connect(&p, &pl, &id, params))
+            .await??;
+    Ok(Json(json!({"connected": true, "connection": stored})))
+}
+
+async fn eco_disconnect(State(s): State<AppState>, Path(id): Path<String>) -> R<Json<Value>> {
+    let mut c = s.project.connections()?;
+    let removed = c.remove(&id).is_some();
+    s.project.save_connections(&c)?;
+    Ok(Json(json!({"removed": removed})))
+}
+
+async fn eco_discover(State(s): State<AppState>, Path(id): Path<String>) -> R<Json<Value>> {
+    let (p, pl) = (s.project.clone(), s.plugins.clone());
+    let found =
+        tokio::task::spawn_blocking(move || crate::ecosystems::discover(&p, &pl, &id)).await??;
+    Ok(Json(json!({"candidates": found})))
+}
+
+/// Add a device from the catalog and place it in the layout.
+async fn add_device(
+    State(s): State<AppState>,
+    Json(req): Json<marquee_model::DeviceRequest>,
+) -> R<Json<Value>> {
+    let (device, fixture) = s.project.catalog()?.instantiate(&req)?;
+    let mut devices = s.project.devices()?;
+    let mut layout = s.project.layout()?;
+    if devices.iter().any(|d| d.id == device.id)
+        || layout.fixtures.iter().any(|f| f.id == fixture.id)
+        || layout.groups.iter().any(|g| g.id == fixture.id)
+    {
+        return Err(ApiError(
+            StatusCode::CONFLICT,
+            format!("{} is already used; pick another id", device.id),
+        ));
+    }
+    devices.push(device.clone());
+    layout.fixtures.push(fixture);
+    s.project.save_devices(&devices)?;
+    s.project.save_layout(&layout)?;
+    Ok(Json(json!({"device": device})))
+}
+
+#[derive(Deserialize)]
+struct DevicePatch {
+    name: Option<String>,
+    address: Option<String>,
+    enabled: Option<bool>,
+    /// Switch driver mode; tier and rate come from the catalog model.
+    mode: Option<String>,
+}
+
+async fn update_device(
+    State(s): State<AppState>,
+    Path(id): Path<String>,
+    Json(p): Json<DevicePatch>,
+) -> R<Json<Value>> {
+    let cat = s.project.catalog()?;
+    let mut devices = s.project.devices()?;
+    let d = devices
+        .iter_mut()
+        .find(|d| d.id == id)
+        .ok_or_else(|| ApiError(StatusCode::NOT_FOUND, "no such device".into()))?;
+    if let Some(n) = p.name {
+        d.name = n;
+    }
+    if let Some(a) = p.address {
+        d.address = a;
+    }
+    if let Some(e) = p.enabled {
+        d.enabled = e;
+    }
+    if let Some(mode) = p.mode {
+        let model = d
+            .config
+            .get("catalog_model")
+            .and_then(|v| v.as_str())
+            .and_then(|m| cat.model(m))
+            .ok_or_else(|| {
+                ApiError(
+                    StatusCode::BAD_REQUEST,
+                    "device isn't from the catalog".into(),
+                )
+            })?;
+        let spec = model.mode(Some(&mode)).ok_or_else(|| {
+            ApiError(
+                StatusCode::BAD_REQUEST,
+                format!("{} has no mode {mode}", model.name),
+            )
+        })?;
+        let eco = cat
+            .ecosystem(&model.ecosystem)
+            .ok_or_else(|| ApiError(StatusCode::BAD_REQUEST, "unknown ecosystem".into()))?;
+        d.driver = marquee_model::catalog::driver_for(eco, &mode);
+        d.tier = spec.tier;
+        // Keep a measured latency; reset the rate to the mode's.
+        d.timing.max_rate_hz = spec
+            .max_rate_hz
+            .unwrap_or_else(|| spec.tier.default_rate_hz());
+        if let Some(cfg) = d.config.as_object_mut() {
+            cfg.insert("mode".into(), mode.into());
+        }
+    }
+    let out = d.clone();
+    s.project.save_devices(&devices)?;
+    Ok(Json(json!({"device": out})))
+}
+
+/// Remove a device and every fixture mapping that pointed at it.
+async fn remove_device(State(s): State<AppState>, Path(id): Path<String>) -> R<Json<Value>> {
+    let mut devices = s.project.devices()?;
+    let before = devices.len();
+    devices.retain(|d| d.id != id);
+    if devices.len() == before {
+        return Err(ApiError(StatusCode::NOT_FOUND, "no such device".into()));
+    }
+    let mut layout = s.project.layout()?;
+    for f in layout.fixtures.iter_mut() {
+        f.map.retain(|m| m.device != id);
+    }
+    let gone: Vec<String> = layout
+        .fixtures
+        .iter()
+        .filter(|f| f.map.is_empty())
+        .map(|f| f.id.clone())
+        .collect();
+    layout.fixtures.retain(|f| !f.map.is_empty());
+    for g in layout.groups.iter_mut() {
+        g.members.retain(|m| !gone.contains(m));
+    }
+    s.project.save_devices(&devices)?;
+    s.project.save_layout(&layout)?;
+    Ok(Json(json!({"removed": id, "fixtures_removed": gone})))
+}
+
+#[derive(Deserialize)]
+struct ProbeReq {
+    /// Mode to try; defaults to the device's current mode.
+    mode: Option<String>,
+}
+
+/// Send a recognisable test pattern (red, green, blue thirds) in a given mode
+/// so the person can confirm whether, e.g., Govee per-segment streaming works.
+async fn probe_device(
+    State(s): State<AppState>,
+    Path(id): Path<String>,
+    Json(r): Json<ProbeReq>,
+) -> R<Json<Value>> {
+    let mut devices = s.project.devices_with_connections()?;
+    let d = devices
+        .iter_mut()
+        .find(|d| d.id == id)
+        .ok_or_else(|| ApiError(StatusCode::NOT_FOUND, "no such device".into()))?;
+    if let (Some(m), Some(cfg)) = (r.mode.clone(), d.config.as_object_mut()) {
+        cfg.insert("mode".into(), m.into());
+    }
+    let n = d.cells().max(1) as usize;
+    let cells: Vec<Rgb> = (0..n)
+        .map(|i| {
+            [
+                Rgb::new(255, 0, 0),
+                Rgb::new(0, 255, 0),
+                Rgb::new(0, 0, 255),
+            ][(i * 3 / n).min(2)]
+        })
+        .collect();
+    let d = d.clone();
+    let t = direct(&s, vec![d.clone()], &d.id, OutputCommand::Frame { cells }).await?;
+    Ok(Json(
+        json!({"sent_at_ms": t, "expect": if n >= 3 { "Red, green and blue sections, in that order" } else { "The light turns on" }}),
+    ))
+}
+
+/// Fill `"discover"` address placeholders from discovery.
+async fn eco_resolve(State(s): State<AppState>, Path(id): Path<String>) -> R<Json<Value>> {
+    let (p, pl) = (s.project.clone(), s.plugins.clone());
+    let assigned = tokio::task::spawn_blocking(move || -> anyhow::Result<_> {
+        let found = crate::ecosystems::discover(&p, &pl, &id)?;
+        crate::setup::resolve(&p, &id, &found)
+    })
+    .await??;
+    Ok(Json(json!({"assigned": assigned})))
+}
+
+async fn setup_apply(
+    State(s): State<AppState>,
+    Json(plan): Json<crate::setup::Plan>,
+) -> R<Json<Value>> {
+    Ok(Json(serde_json::to_value(crate::setup::apply(
+        &s.project, &plan,
+    )?)?))
 }

@@ -1,7 +1,7 @@
 import json
 import unittest
 
-from marquee_sdk import Command, Plugin, handle_line
+from marquee_sdk import Command, OnOffGate, Plugin, handle_line
 
 
 class Rec(Plugin):
@@ -35,6 +35,29 @@ class SdkTest(unittest.TestCase):
         c = Command.from_json({"kind": "frame", "cells": [{"r": 255, "g": 0, "b": 0}, {"r": 0, "g": 0, "b": 255}]})
         self.assertEqual(c.mean(), (127, 0, 127))
         self.assertEqual(c.level_pct(), 50)
+
+
+class GateTest(unittest.TestCase):
+    def cue(self, level):
+        return Command.from_json({"kind": "cue", "level": level, "color": {"r": 255, "g": 255, "b": 255}})
+
+    def test_hysteresis_and_spacing(self):
+        now = [0.0]
+        slept = []
+        g = OnOffGate(clock=lambda: now[0], sleep=lambda s: (slept.append(s), now.__setitem__(0, now[0] + s)))
+        self.assertTrue(g.decide("p", self.cue(80)))
+        self.assertIsNone(g.decide("p", self.cue(20)), "inside hysteresis band stays on")
+        now[0] += 0.5
+        self.assertFalse(g.decide("p", self.cue(5)))
+        self.assertAlmostEqual(slept[0], 1.5)
+        self.assertIsNone(g.decide("p", self.cue(25)))
+
+    def test_rpc_fallback(self):
+        class P(Rec):
+            def rpc_list_devices(self, params):
+                return [params["x"]]
+        r = handle_line(P(), json.dumps({"jsonrpc": "2.0", "id": 9, "method": "list_devices", "params": {"x": 1}}))
+        self.assertEqual(r["result"], [1])
 
 
 if __name__ == "__main__":

@@ -13,18 +13,25 @@ WORKDIR /src
 COPY Cargo.toml Cargo.lock ./
 COPY core core
 COPY sdk/rust sdk/rust
+# Compiled in: the bundled device catalog and the example plan used by `marquee demo`.
+COPY catalog catalog
+COPY examples examples
 RUN cargo build --release -p marquee-server
 
 FROM debian:bookworm-slim
-RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates libssl3 python3 nodejs tzdata \
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates libssl3 python3 python3-pip tzdata \
+    && pip3 install --no-cache-dir --break-system-packages pylutron-caseta \
     && rm -rf /var/lib/apt/lists/* && useradd -r -u 10001 marquee
 COPY --from=core /src/target/release/marquee /usr/local/bin/marquee
+# Node 22.18+ runs the TypeScript plugins directly (Debian's nodejs is too old).
+COPY --from=web /usr/local/bin/node /usr/local/bin/node
 COPY --from=web /src/web/build /opt/marquee/web
 # Bundled plugins + SDKs so settings.plugins can point at them.
 COPY sdk/python /opt/marquee/sdk/python
 COPY sdk/ts /opt/marquee/sdk/ts
 COPY drivers /opt/marquee/drivers
-ENV MARQUEE_PROJECT=/data MARQUEE_WEB=/opt/marquee/web MARQUEE_LISTEN=0.0.0.0:8070 PYTHONPATH=/opt/marquee/sdk/python
+COPY examples /opt/marquee/examples
+ENV MARQUEE_PROJECT=/data MARQUEE_WEB=/opt/marquee/web MARQUEE_DRIVERS=/opt/marquee/drivers MARQUEE_LISTEN=0.0.0.0:8070 PYTHONPATH=/opt/marquee/sdk/python
 VOLUME /data
 USER marquee
 EXPOSE 8070

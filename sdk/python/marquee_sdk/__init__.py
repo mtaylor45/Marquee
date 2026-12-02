@@ -15,7 +15,7 @@ import time
 from dataclasses import dataclass
 from typing import Any, Callable, Optional
 
-__all__ = ["Plugin", "Command", "RateLimiter", "serve", "handle_line"]
+__all__ = ["Plugin", "Command", "RateLimiter", "OnOffGate", "serve", "handle_line"]
 
 
 @dataclass
@@ -69,6 +69,41 @@ class RateLimiter:
         if delay > 0:
             time.sleep(delay)
         self._last[key] = time.monotonic()
+
+
+class OnOffGate:
+    """Turns levels into on/off for plugs, relays and switches.
+
+    Hysteresis (on at ``on_at`` %, off below ``off_at`` %) stops flicker
+    around a threshold, and ``min_interval_s`` spares mechanical relays:
+    a change that comes too soon waits until the interval has passed.
+    """
+
+    def __init__(self, on_at: int = 30, off_at: int = 15, min_interval_s: float = 2.0, clock=time.monotonic, sleep=time.sleep):
+        self.on_at, self.off_at, self.min_interval_s = on_at, off_at, min_interval_s
+        self.state: dict[str, bool] = {}
+        self.changed_at: dict[str, float] = {}
+        self.clock, self.sleep = clock, sleep
+
+    def decide(self, key: str, cmd: "Command") -> Optional[bool]:
+        """New state to send, or None when nothing should change."""
+        level = 0 if cmd.kind == "blackout" else cmd.level_pct()
+        cur = self.state.get(key)
+        if cur is None:
+            want = level >= self.on_at
+        elif cur:
+            want = level >= self.off_at
+        else:
+            want = level >= self.on_at
+        if want == cur:
+            return None
+        if cmd.kind != "blackout" and key in self.changed_at:
+            wait = self.changed_at[key] + self.min_interval_s - self.clock()
+            if wait > 0:
+                self.sleep(wait)
+        self.state[key] = want
+        self.changed_at[key] = self.clock()
+        return want
 
 
 class Plugin:
@@ -171,6 +206,9 @@ def handle_line(plugin: Plugin, line: str, applier: Optional[_Applier] = None) -
             result = plugin.health(dev)
         elif method == "measure":
             result = plugin.measure(dev, p.get("pattern"))
+        elif hasattr(plugin, "rpc_" + method.replace("/", "_")):
+            # Plugin-specific methods, e.g. `list_devices` → rpc_list_devices(params).
+            result = getattr(plugin, "rpc_" + method.replace("/", "_"))(p)
         else:
             raise LookupError(f"method not found: {method}")
     except Exception as e:  # noqa: BLE001

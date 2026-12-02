@@ -1,0 +1,26 @@
+[
+  {
+    "id": "litetunes-light", "ecosystem": "lumitunes", "make": "Sylvania", "model": "LiteTunes", "name": "LiteTunes light (10 built-in effects)", "match": ["light"], "kind": "preset_light",
+    "modes": [{ "mode": "preset", "tier": "T4", "max_rate_hz": 0.5, "latency_ms": 300 }],
+    "capabilities": [{ "kind": "onoff" }, { "kind": "presets", "n": 10 }],
+    "cells": { "default": 1, "min": 1, "max": 1, "label": "Light", "configurable": false },
+    "placement": { "fixture": "single", "geometry": "point" },
+    "support": { "level": "community", "source": "lumitunes protocol notes", "notes": "LiteTunes reports no state, so Marquee assumes its commands worked. Its real response time hasn't been measured; calibrate it." }
+  },
+  {
+    "id": "litetunes-outlet", "ecosystem": "lumitunes", "make": "Sylvania", "model": "LiteTunes", "name": "LiteTunes outlet (one of six)", "match": ["relay"], "kind": "relay",
+    "modes": [{ "mode": "relay", "tier": "T4", "max_rate_hz": 0.5, "latency_ms": 300 }],
+    "capabilities": [{ "kind": "onoff" }],
+    "cells": { "default": 1, "min": 1, "max": 1, "label": "Outlet", "configurable": false },
+    "placement": { "fixture": "single", "geometry": "point" },
+    "support": { "level": "community", "source": "lumitunes /api/relays", "notes": "Whatever is plugged in switches with the song's sections, at most every 2 seconds." }
+  },
+  {
+    "id": "litetunes-speaker", "ecosystem": "lumitunes", "make": "Sylvania", "model": "LiteTunes", "name": "LiteTunes speaker (show audio)", "match": ["speaker"], "kind": "audio",
+    "modes": [{ "mode": "audio", "tier": "T4" }],
+    "capabilities": [{ "kind": "audio_sink", "protocol": "dlna" }],
+    "cells": { "default": 1, "min": 1, "max": 1, "label": "Speaker", "configurable": false },
+    "placement": { "fixture": "single", "geometry": "point" },
+    "support": { "level": "community", "source": "lumitunes DLNA renderer", "notes": "Audio output for shows; calibrate its delay so lights and sound line up." }
+  }
+]

@@ -1,0 +1,18 @@
+[
+  {
+    "id": "sacn-pixels", "ecosystem": "pixel-controller", "make": "", "model": "", "name": "Pixels over sACN (E1.31)", "match": [], "kind": "pixel_strip",
+    "modes": [{ "mode": "sacn", "tier": "T0" }],
+    "capabilities": [{ "kind": "pixels", "n": 170, "order": "RGB" }],
+    "cells": { "default": 170, "min": 1, "max": 16384, "label": "Pixels", "configurable": true },
+    "placement": { "fixture": "line", "geometry": "line" },
+    "support": { "level": "official", "source": "ANSI E1.31", "notes": "Set the first universe in the device's settings." }
+  },
+  {
+    "id": "ddp-pixels", "ecosystem": "pixel-controller", "make": "", "model": "", "name": "Pixels over DDP", "match": [], "kind": "pixel_strip",
+    "modes": [{ "mode": "ddp", "tier": "T0" }],
+    "capabilities": [{ "kind": "pixels", "n": 170, "order": "RGB" }],
+    "cells": { "default": 170, "min": 1, "max": 16384, "label": "Pixels", "configurable": true },
+    "placement": { "fixture": "line", "geometry": "line" },
+    "support": { "level": "official", "source": "DDP", "notes": "" }
+  }
+]

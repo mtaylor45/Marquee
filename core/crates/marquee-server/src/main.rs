@@ -11,7 +11,8 @@ use tower_http::services::{ServeDir, ServeFile};
 use marquee_fseq::{Compression, Version};
 use marquee_render::{render_show, DegradeOptions};
 use marquee_server::{
-    api, demo, driver_factory, dry_run_factory, engine::Engine, ma, project::Project, showrunner,
+    api, demo, driver_factory, dry_run_factory, engine::Engine, ma, plugins::PluginManager,
+    project::Project, showrunner,
 };
 
 #[derive(Parser)]
@@ -73,8 +74,28 @@ enum Command {
         #[arg(long)]
         add: bool,
     },
+    /// Catalog and device setup.
+    #[command(subcommand)]
+    Setup(SetupCmd),
     /// Run protocol simulators (Govee + LIFX + DDP capture) on localhost.
     Sim,
+}
+
+#[derive(Subcommand)]
+enum SetupCmd {
+    /// List ecosystems and their models.
+    Catalog,
+    /// Add every device and group from a plan file (skips existing ids).
+    Apply { plan: PathBuf },
+    /// Connect an ecosystem, e.g. `setup connect home-assistant url=http://ha:8123 token=…`.
+    Connect {
+        ecosystem: String,
+        params: Vec<String>,
+    },
+    /// Show what an ecosystem offers, with suggested models.
+    Discover { ecosystem: String },
+    /// Fill `address: "discover"` placeholders from what the ecosystem finds.
+    Resolve { ecosystem: String },
 }
 
 #[tokio::main]
@@ -93,10 +114,11 @@ async fn main() -> anyhow::Result<()> {
             token,
             dry_run,
         } => {
+            let plugins = PluginManager::new(project.clone());
             let engine = Engine::start(if dry_run {
                 dry_run_factory()
             } else {
-                driver_factory(project.clone())
+                driver_factory(project.clone(), plugins.clone())
             });
             let now_playing: ma::Shared = Arc::new(Mutex::new(ma::NowPlaying::default()));
             if let Some(m) = project.settings()?.music_assistant {
@@ -114,6 +136,7 @@ async fn main() -> anyhow::Result<()> {
                 project,
                 engine,
                 token: token.filter(|t| !t.is_empty()),
+                plugins,
                 now_playing,
             };
             let index = web.join("index.html");
@@ -244,6 +267,70 @@ async fn main() -> anyhow::Result<()> {
                     }
                 }
                 project.save_devices(&devices)?;
+            }
+        }
+        Command::Setup(cmd) => {
+            let plugins = PluginManager::new(project.clone());
+            match cmd {
+                SetupCmd::Catalog => {
+                    let cat = project.catalog()?;
+                    for e in &cat.ecosystems {
+                        println!(
+                            "{} ({}){}",
+                            e.name,
+                            e.id,
+                            if e.available() { "" } else { " — planned" }
+                        );
+                        for m in cat.models_for(&e.id) {
+                            println!("    {:<24} {} [{}]", m.id, m.name, m.support.level);
+                        }
+                    }
+                }
+                SetupCmd::Apply { plan } => {
+                    let plan: marquee_server::setup::Plan =
+                        serde_json::from_str(&std::fs::read_to_string(&plan)?)?;
+                    let r = marquee_server::setup::apply(&project, &plan)?;
+                    println!(
+                        "added {} devices, skipped {} existing, {} groups",
+                        r.added.len(),
+                        r.skipped.len(),
+                        r.groups.len()
+                    );
+                }
+                SetupCmd::Connect { ecosystem, params } => {
+                    let mut m = serde_json::Map::new();
+                    for kv in params {
+                        let (k, v) = kv
+                            .split_once('=')
+                            .context("parameters look like key=value")?;
+                        m.insert(k.into(), v.into());
+                    }
+                    let stored = tokio::task::spawn_blocking(move || {
+                        marquee_server::ecosystems::connect(&project, &plugins, &ecosystem, m)
+                    })
+                    .await??;
+                    println!("connected: {}", serde_json::Value::Object(stored));
+                }
+                SetupCmd::Discover { ecosystem } => {
+                    for c in marquee_server::ecosystems::discover(&project, &plugins, &ecosystem)? {
+                        println!(
+                            "{:<28} {:<22} {:<16} {}{}",
+                            c.name,
+                            c.address,
+                            c.reported,
+                            c.suggested_model.unwrap_or_default(),
+                            if c.added { " (added)" } else { "" }
+                        );
+                    }
+                }
+                SetupCmd::Resolve { ecosystem } => {
+                    let found =
+                        marquee_server::ecosystems::discover(&project, &plugins, &ecosystem)?;
+                    for (id, addr) in marquee_server::setup::resolve(&project, &ecosystem, &found)?
+                    {
+                        println!("{id} → {addr}");
+                    }
+                }
             }
         }
         Command::Sim => {

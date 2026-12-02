@@ -1,5 +1,9 @@
 # Devices, tiers and default profiles
 
+Devices are created from the catalog (`docs/ecosystems.md`). The table below
+lists each driver's defaults; a catalog model's mode can override the rate and
+latency.
+
 Every number is a **starting estimate** that calibration overwrites.
 
 | Driver key | Transport | Tier | Default rate | Default latency | Notes |
@@ -12,16 +16,17 @@ Every number is a **starting estimate** that calibration overwrites.
 | `govee` mode `ptreal` | UDP 4003 | T2 | 6 Hz | 60 ms | Segment bitmask BLE frames; ≥ 150 ms spacing, ≤ 12 frames/packet |
 | `govee` (default `colorwc`) | UDP 4003 | T2 | 10 Hz | 40 ms | Whole light |
 | `lifx` | UDP 56700 | T2 | 15 Hz | 30 ms | SetColor with native duration; SetExtendedColorZones (82 zones/msg) for multizone |
-| `plugin:ha-entity` | HA REST | T3 | 1 Hz | 400 ms | `light.turn_on` with `transition`; 250 ms spacing per integration. Use ZHA/Z2M **group** entities for Zigbee |
-| `plugin:leap` | LEAP TLS 8081 | T4 | 0.5 Hz | 1500 ms | Caséta dimmers; needs `pylutron-caseta` and a paired cert |
-| `plugin:lumitunes` | lumitunes REST | T4 | 0.5 Hz | 300 ms | 10 presets; write-only (optimistic state) |
+| `plugin:ha-entity` | HA REST | T3 / T4 | 1 Hz | 400 ms | Lights: `light.turn_on` with `transition`. Switches: on/off. 250 ms spacing per integration. Use ZHA/Z2M **group** entities for Zigbee |
+| `plugin:leap` | LEAP TLS 8081 | T4 | 0.5 Hz | 1500 ms | Caséta dimmers, plugs and switches; pairing and certificates handled by the plugin (`pylutron-caseta`) |
+| `plugin:lumitunes` | lumitunes REST | T4 | 0.5 Hz | 300 ms | One device per channel: light (10 presets), `relay:1`–`relay:6`, speaker; write-only (optimistic state) |
 
 Shared budgets: set `timing.bridge_id` on devices behind one bridge and
 `settings.bridge_rates[<bridge_id>]` (e.g. Hue REST ≈ 10/s), and the
 scheduler enforces both the per-device and the shared bucket.
 
-## Govee roofline (open question)
+## Probing modes
 
-Whether the Permanent Lights Pro is T1 (razer) or T2 (ptReal) depends on the
-model. Use **Devices → Flash white** with `config.mode = "razer"`; if
-nothing happens, switch to `ptreal`.
+Whether a Govee strip supports `razer` (T1) or only `ptreal` (T2) depends on
+the model and its firmware. After adding it, the wizard (or **Devices → Test**)
+sends red, green and blue thirds in the chosen mode. If you don't see three
+sections, switch the device's mode on the Devices page.
