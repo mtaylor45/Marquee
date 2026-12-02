@@ -1,0 +1,20 @@
+# TLS reverse proxy (the PWA's service worker and the camera wizard need HTTPS).
+server {
+    listen 443 ssl http2;
+    server_name marquee.home.example;
+    ssl_certificate     /etc/ssl/marquee.crt;
+    ssl_certificate_key /etc/ssl/marquee.key;
+
+    location / {
+        proxy_pass http://IOT_NODE_IP:8070;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-Proto https;
+    }
+    location /ws {
+        proxy_pass http://IOT_NODE_IP:8070;
+        proxy_http_version 1.1;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection "upgrade";
+        proxy_read_timeout 1h;
+    }
+}

@@ -25,7 +25,8 @@ pub struct Settings {
     pub use_local_tz: bool,
     #[serde(default = "default_cap")]
     pub strobe_cap_hz: f32,
-    #[serde(default)]
+    /// Global dimmer 0..=1 (HA `number.marquee_master_brightness`).
+    #[serde(default = "one_f")]
     pub master_brightness: f32,
     /// Shared rate budgets, e.g. `{"hue-bridge-1": 10}`.
     #[serde(default)]
@@ -57,6 +58,9 @@ pub struct MaSettings {
 
 fn yes() -> bool {
     true
+}
+fn one_f() -> f32 {
+    1.0
 }
 fn default_cap() -> f32 {
     4.0

@@ -1,0 +1,6 @@
+target
+**/node_modules
+web/build
+web/.svelte-kit
+**/__pycache__
+.git

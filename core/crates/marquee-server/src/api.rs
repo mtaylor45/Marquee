@@ -324,13 +324,27 @@ pub struct PlayReq {
 }
 
 pub fn start_sequence(project: &Project, engine: &Engine, r: &PlayReq) -> anyhow::Result<()> {
-    let seq = project.sequence(&r.sequence)?;
+    let mut seq = project.sequence(&r.sequence)?;
+    apply_master(&mut seq, project.settings()?.master_brightness);
     let devices: Vec<Device> = project.devices()?.into_iter().filter(|d| d.enabled).collect();
     let st = project.settings()?;
     let show = render_show(&project.layout()?, &devices, &seq, &degrade_opts(&st));
     let latency = r.player.as_ref().and_then(|p| st.audio_latency_ms.get(p)).copied().unwrap_or(0.0);
     engine.send(Cmd::Play { name: r.sequence.clone(), show, devices, from_ms: r.from_ms, audio_latency_ms: latency, bridge_rates: st.bridge_rates });
     Ok(())
+}
+
+/// Scale the sequence's master curve by the global dimmer.
+pub fn apply_master(seq: &mut Sequence, k: f32) {
+    let k = k.clamp(0.0, 1.0);
+    if (k - 1.0).abs() < f32::EPSILON {
+        return;
+    }
+    let mut curve = seq.master.clone().unwrap_or_else(|| marquee_model::ValueCurve::constant(1.0));
+    for p in curve.points.iter_mut() {
+        p.y *= k;
+    }
+    seq.master = Some(curve);
 }
 
 async fn play(State(s): State<AppState>, Json(r): Json<PlayReq>) -> R<Json<Value>> {

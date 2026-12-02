@@ -105,7 +105,9 @@ def generate(analysis: dict, layout: dict, devices: list[dict], *, palette: list
     motifs = motifs if motifs is not None else _default_motifs(tiers)
     accents = []
     for stem, target in sorted(motifs.items()):
-        hits = analysis.get("onsets", {}).get(stem) or []
+        ons = analysis.get("onsets", {})
+        # Without stem separation, the mix's onsets stand in for the drums.
+        hits = ons.get(stem) or (ons.get("mix") if stem == "drums" else None) or []
         tc = tier_class(tiers.get(target, "T3"))
         if tc not in ("rich", "paced"):
             continue  # slow devices cannot show individual hits
