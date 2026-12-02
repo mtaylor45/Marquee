@@ -100,7 +100,7 @@ pub fn active(sched: &Schedule, now: NaiveDateTime, site: Site) -> bool {
 }
 
 /// Highest-priority active schedule.
-pub fn current<'a>(scheds: &'a [Schedule], now: NaiveDateTime, site: Site) -> Option<&'a Schedule> {
+pub fn current(scheds: &[Schedule], now: NaiveDateTime, site: Site) -> Option<&Schedule> {
     scheds.iter().filter(|s| active(s, now, site)).max_by_key(|s| s.priority)
 }
 

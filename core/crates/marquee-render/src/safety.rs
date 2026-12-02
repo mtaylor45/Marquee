@@ -45,7 +45,7 @@ impl StrobePolicy {
 
     /// Suppress flashes closer together than 1/cap: the offending event keeps
     /// the previous (darker) output instead of flashing.
-    pub fn filter_events(&self, events: &mut Vec<(u32, Vec<Rgb>)>) -> usize {
+    pub fn filter_events(&self, events: &mut [(u32, Vec<Rgb>)]) -> usize {
         if !self.enabled || events.len() < 2 {
             return 0;
         }

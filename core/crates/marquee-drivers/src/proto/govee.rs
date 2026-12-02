@@ -3,10 +3,10 @@
 //!
 //! * `colorwc`  — whole-light colour (documented LAN API)
 //! * `razer`    — DreamView per-LED/segment stream (community-documented;
-//!                model-dependent, probe before relying on it)
+//!   model-dependent, probe before relying on it)
 //! * `ptReal`   — BLE frames tunnelled over LAN; per-segment colour via a
-//!                segment bitmask (model-dependent). Devices drop packets
-//!                that arrive while busy: pace >= 150 ms, <= 12 frames/packet.
+//!   segment bitmask (model-dependent). Devices drop packets
+//!   that arrive while busy: pace >= 150 ms, <= 12 frames/packet.
 
 use base64::Engine;
 use serde_json::{json, Value};

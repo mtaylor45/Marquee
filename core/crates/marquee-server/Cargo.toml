@@ -9,12 +9,16 @@ license.workspace = true
 name = "marquee"
 path = "src/main.rs"
 
+[features]
+default = ["hue"]
+hue = ["marquee-drivers/hue-dtls"]
+
 [dependencies]
 marquee-model.workspace = true
 marquee-fseq.workspace = true
 marquee-render.workspace = true
 marquee-sched.workspace = true
-marquee-drivers.workspace = true
+marquee-drivers = { workspace = true, default-features = false }
 marquee-interop.workspace = true
 serde.workspace = true
 serde_json.workspace = true

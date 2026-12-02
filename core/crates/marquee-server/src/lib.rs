@@ -11,7 +11,10 @@ pub mod showrunner;
 pub mod solar;
 pub mod stats;
 
-use std::sync::Arc;
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
+
+use marquee_drivers::plugin::{PluginProcess, SharedPlugin};
 
 use marquee_model::Device;
 use marquee_sched::{OutputCommand, Sink};
@@ -26,11 +29,37 @@ impl Sink for LogSink {
     }
 }
 
-/// Sink factory for real output: built-in drivers + configured plugins.
-pub fn driver_factory() -> engine::SinkFactory {
-    Arc::new(|devices: &[Device]| -> Box<dyn Sink> {
+type PluginCache = Arc<Mutex<HashMap<String, SharedPlugin>>>;
+
+/// Sink factory for real output: built-in drivers + plugins from
+/// `settings.plugins` (processes are kept alive across shows).
+pub fn driver_factory(project: project::Project) -> engine::SinkFactory {
+    let cache: PluginCache = Default::default();
+    Arc::new(move |devices: &[Device]| -> Box<dyn Sink> {
         match marquee_drivers::DriverHost::new(devices).with_builtin() {
             Ok(mut h) => {
+                let specs = project.settings().map(|s| s.plugins).unwrap_or_default();
+                let mut c = cache.lock().unwrap();
+                for (name, spec) in specs {
+                    let key = format!("plugin:{name}");
+                    if !devices.iter().any(|d| d.driver == key) {
+                        continue;
+                    }
+                    if !c.contains_key(&name) {
+                        let args: Vec<&str> = spec.args.iter().map(String::as_str).collect();
+                        match PluginProcess::spawn(&name, &spec.command, &args) {
+                            Ok(p) => {
+                                c.insert(name.clone(), SharedPlugin(Arc::new(Mutex::new(p))));
+                            }
+                            Err(e) => {
+                                tracing::error!(plugin = name, error = %e, "plugin spawn failed");
+                                continue;
+                            }
+                        }
+                    }
+                    h.register(&key, Box::new(c[&name].clone()));
+                }
+                drop(c);
                 for (id, e) in h.open_all() {
                     tracing::warn!(device = id, error = e, "open failed");
                 }

@@ -30,7 +30,7 @@ marquee-model = { path = "core/crates/marquee-model" }
 marquee-fseq = { path = "core/crates/marquee-fseq" }
 marquee-render = { path = "core/crates/marquee-render" }
 marquee-sched = { path = "core/crates/marquee-sched" }
-marquee-drivers = { path = "core/crates/marquee-drivers" }
+marquee-drivers = { path = "core/crates/marquee-drivers", default-features = false }
 marquee-interop = { path = "core/crates/marquee-interop" }
 marquee-plugin-sdk = { path = "sdk/rust" }
 

@@ -4,7 +4,7 @@
 //! * T0/T1 — full frames (T1 resampled to `max_rate_hz` if slower than the sequence)
 //! * T2    — frames resampled to `max_rate_hz` with **peak preservation**
 //! * T3    — keyframes (Ramer–Douglas–Peucker on RGB curves) emitted as native
-//!           transitions, rate-limited and snapped to beats
+//!   transitions, rate-limited and snapped to beats
 //! * T4    — one decision per section (level / preset), from section energy
 
 use serde::{Deserialize, Serialize};
@@ -284,7 +284,7 @@ fn cues(d: &Device, series: &[Vec<Rgb>], frame_ms: u32, sections: &[u32], opts: 
                 n += 1;
             }
         }
-        let color = if n == 0 { Rgb::BLACK } else { Rgb::new((r / n) as u8, (g / n) as u8, (b / n) as u8) };
+        let color = r.checked_div(n).map(|r| Rgb::new(r as u8, (g / n) as u8, (b / n) as u8)).unwrap_or(Rgb::BLACK);
         let level = (energy.sqrt() * 100.0).round().clamp(0.0, 100.0) as u8;
         let preset = presets.map(|p| if level == 0 { 0 } else { 1 + ((level as u32 * p.saturating_sub(1)) / 100).min(p - 1) });
         let cue = SceneCue { t_ms: start, level, preset, color };

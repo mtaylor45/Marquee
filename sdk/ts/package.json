@@ -1,0 +1,10 @@
+{
+  "name": "@marquee/plugin-sdk",
+  "version": "0.1.0",
+  "description": "TypeScript SDK for Marquee out-of-process driver plugins (JSON-RPC 2.0 over stdio)",
+  "license": "MIT",
+  "type": "module",
+  "main": "src/index.ts",
+  "engines": { "node": ">=22.18" },
+  "scripts": { "test": "node --test test/*.test.ts" }
+}

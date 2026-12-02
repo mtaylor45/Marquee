@@ -72,6 +72,8 @@ pub fn router(state: AppState) -> Router {
         .route("/api/calibrate/step", post(calibrate_step))
         .route("/api/calibrate/result", post(calibrate_result))
         .route("/api/music/now", get(music_now))
+        .route("/api/hue/pair", post(hue_pair))
+        .route("/api/hue/areas", post(hue_areas))
         .route("/mcp", post(mcp))
         .route("/ws", get(ws))
         .layer(middleware::from_fn_with_state(state.clone(), auth));
@@ -455,5 +457,49 @@ async fn ws_session(mut sock: WebSocket, s: AppState) {
                 }
             }
         }
+    }
+}
+
+#[derive(Deserialize)]
+#[cfg_attr(not(feature = "hue"), allow(dead_code))]
+struct HueReq {
+    bridge: String,
+    #[serde(default)]
+    application_id: Option<String>,
+}
+
+fn http_body(raw: &str) -> &str {
+    raw.split_once("\r\n\r\n").map(|(_, b)| b).unwrap_or(raw)
+}
+
+/// Hue pairing: press the bridge link button, then call this. Returns the
+/// application key (`username`) and `clientkey` for Entertainment streaming.
+async fn hue_pair(Json(r): Json<HueReq>) -> R<Json<Value>> {
+    #[cfg(feature = "hue")]
+    {
+        let raw = tokio::task::spawn_blocking(move || marquee_drivers::hue::dtls::https(&r.bridge, "POST", "/api", "", r#"{"devicetype":"marquee#server","generateclientkey":true}"#)).await??;
+        let v: Value = serde_json::from_str(http_body(&raw).trim()).map_err(|e| ApiError(StatusCode::BAD_GATEWAY, e.to_string()))?;
+        Ok(Json(v))
+    }
+    #[cfg(not(feature = "hue"))]
+    {
+        let _ = (r, http_body(""));
+        Err(ApiError(StatusCode::NOT_IMPLEMENTED, "built without hue support".into()))
+    }
+}
+
+/// List entertainment configurations (areas) and their channels.
+async fn hue_areas(Json(r): Json<HueReq>) -> R<Json<Value>> {
+    #[cfg(feature = "hue")]
+    {
+        let key = r.application_id.clone().unwrap_or_default();
+        let raw = tokio::task::spawn_blocking(move || marquee_drivers::hue::dtls::https(&r.bridge, "GET", "/clip/v2/resource/entertainment_configuration", &key, "")).await??;
+        let v: Value = serde_json::from_str(http_body(&raw).trim()).map_err(|e| ApiError(StatusCode::BAD_GATEWAY, e.to_string()))?;
+        Ok(Json(v))
+    }
+    #[cfg(not(feature = "hue"))]
+    {
+        let _ = r;
+        Err(ApiError(StatusCode::NOT_IMPLEMENTED, "built without hue support".into()))
     }
 }

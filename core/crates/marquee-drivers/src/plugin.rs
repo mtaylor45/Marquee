@@ -113,3 +113,23 @@ impl Driver for PluginProcess {
         self.call("close", json!({"device": d}), Duration::from_secs(10)).map(|_| ())
     }
 }
+
+/// A plugin process shared across driver hosts (the engine builds a new
+/// host per show; plugin sessions should survive that).
+#[derive(Clone)]
+pub struct SharedPlugin(pub Arc<Mutex<PluginProcess>>);
+
+impl Driver for SharedPlugin {
+    fn name(&self) -> &'static str {
+        self.0.lock().map(|p| p.name).unwrap_or("plugin")
+    }
+    fn open(&mut self, d: &Device) -> Result<()> {
+        self.0.lock().map_err(|e| DriverError::Protocol(e.to_string()))?.open(d)
+    }
+    fn apply(&mut self, d: &Device, cmd: &OutputCommand) -> Result<()> {
+        self.0.lock().map_err(|e| DriverError::Protocol(e.to_string()))?.apply(d, cmd)
+    }
+    fn close(&mut self, d: &Device) -> Result<()> {
+        self.0.lock().map_err(|e| DriverError::Protocol(e.to_string()))?.close(d)
+    }
+}

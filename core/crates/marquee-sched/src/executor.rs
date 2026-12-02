@@ -269,7 +269,7 @@ mod tests {
 
     #[test]
     fn keyframe_send_includes_transition() {
-        let devices = vec![dev("z", 2.0, 100.0, None)];
+        let devices = [dev("z", 2.0, 100.0, None)];
         let mut progs: BTreeMap<String, DeviceProgram> = BTreeMap::new();
         progs.insert("z".into(), DeviceProgram::Keyframes { keyframes: vec![Keyframe { t_ms: 2000, cells: vec![Rgb::WHITE], transition_ms: 1000 }] });
         let plan = plan_device(&devices[0], &progs["z"]);

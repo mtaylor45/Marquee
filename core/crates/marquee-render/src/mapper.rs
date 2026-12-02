@@ -50,7 +50,7 @@ impl<'a> DeviceMapper<'a> {
             .map(|(d, v)| {
                 let cells = v
                     .into_iter()
-                    .map(|(r, g, b, n)| if n == 0 { Rgb::BLACK } else { Rgb::new((r / n) as u8, (g / n) as u8, (b / n) as u8) })
+                    .map(|(r, g, b, n)| r.checked_div(n).map(|r| Rgb::new(r as u8, (g / n) as u8, (b / n) as u8)).unwrap_or(Rgb::BLACK))
                     .collect();
                 (d.to_string(), cells)
             })

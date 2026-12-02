@@ -72,7 +72,7 @@ async fn main() -> anyhow::Result<()> {
     let project = Project::open(&cli.project)?;
     match cli.cmd {
         Command::Serve { listen, web, token, dry_run } => {
-            let engine = Engine::start(if dry_run { dry_run_factory() } else { driver_factory() });
+            let engine = Engine::start(if dry_run { dry_run_factory() } else { driver_factory(project.clone()) });
             let now_playing: ma::Shared = Arc::new(Mutex::new(ma::NowPlaying::default()));
             if let Some(m) = project.settings()?.music_assistant {
                 tokio::spawn(ma::run(m.url, m.token, m.player_id, now_playing.clone(), engine.clone(), false));

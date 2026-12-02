@@ -2,17 +2,13 @@ use serde::{Deserialize, Serialize};
 
 /// Native transition support (LIFX duration, Hue transitiontime, Zigbee transition …).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Default)]
 pub struct NativeTransition {
     pub supported: bool,
     pub min_ms: u32,
     pub max_ms: u32,
 }
 
-impl Default for NativeTransition {
-    fn default() -> Self {
-        Self { supported: false, min_ms: 0, max_ms: 0 }
-    }
-}
 
 /// Per-device (and per-bridge) timing profile. Every number here is a
 /// starting point that the calibration wizard overwrites with measurements.

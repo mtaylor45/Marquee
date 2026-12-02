@@ -1,0 +1,10 @@
+{
+  "name": "@marquee/driver-lumitunes",
+  "version": "0.1.0",
+  "description": "Marquee T4 preset/relay driver for Sylvania LiteTunes via the lumitunes REST API",
+  "license": "MIT",
+  "type": "module",
+  "bin": { "marquee-driver-lumitunes": "index.ts" },
+  "engines": { "node": ">=22.18" },
+  "scripts": { "test": "node --test test/*.test.ts" }
+}

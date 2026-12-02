@@ -35,6 +35,16 @@ pub struct Settings {
     /// Audio sink latency per player id (ms), from the A/V calibration wizard.
     #[serde(default)]
     pub audio_latency_ms: std::collections::HashMap<String, f64>,
+    /// Out-of-process drivers: `plugin:<name>` → command line.
+    #[serde(default)]
+    pub plugins: std::collections::HashMap<String, PluginSpec>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PluginSpec {
+    pub command: String,
+    #[serde(default)]
+    pub args: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -64,6 +74,7 @@ impl Default for Settings {
             bridge_rates: Default::default(),
             music_assistant: None,
             audio_latency_ms: Default::default(),
+            plugins: Default::default(),
         }
     }
 }

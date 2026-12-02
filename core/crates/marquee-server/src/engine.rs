@@ -170,7 +170,7 @@ fn run(rx: Receiver<Cmd>, status: Arc<Mutex<Status>>, factory: SinkFactory, epoc
             st.position_ms = pos;
             st.duration_ms = p.duration_ms;
             if !p.ex.errors.is_empty() {
-                st.errors.extend(p.ex.errors.drain(..));
+                st.errors.append(&mut p.ex.errors);
                 let len = st.errors.len();
                 if len > 50 {
                     st.errors.drain(..len - 50);
