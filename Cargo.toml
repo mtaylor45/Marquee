@@ -16,7 +16,6 @@ version = "0.1.0"
 edition = "2021"
 license = "MIT"
 repository = "https://github.com/mtaylor45/marquee"
-rust-version = "1.80"
 
 [workspace.dependencies]
 serde = { version = "1", features = ["derive"] }
@@ -32,7 +31,6 @@ marquee-render = { path = "core/crates/marquee-render" }
 marquee-sched = { path = "core/crates/marquee-sched" }
 marquee-drivers = { path = "core/crates/marquee-drivers", default-features = false }
 marquee-interop = { path = "core/crates/marquee-interop" }
-marquee-plugin-sdk = { path = "sdk/rust" }
 
 [profile.release]
 lto = "thin"

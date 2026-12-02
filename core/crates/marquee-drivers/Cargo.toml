@@ -4,6 +4,7 @@ description = "Marquee in-process drivers (DDP, WLED, sACN, Govee LAN, LIFX LAN,
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+repository.workspace = true
 
 [features]
 default = ["hue-dtls"]
@@ -16,6 +17,5 @@ marquee-sched.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
-tracing.workspace = true
 base64 = "0.22"
 openssl = { version = "0.10", optional = true }

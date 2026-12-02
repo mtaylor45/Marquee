@@ -1,0 +1,5 @@
+# Pinned so CI and local builds use the same compiler: new lints arrive
+# only when this is bumped deliberately, not when "stable" moves.
+[toolchain]
+channel = "1.100.1"
+components = ["clippy", "rustfmt"]
