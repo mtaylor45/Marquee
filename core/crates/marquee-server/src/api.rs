@@ -638,7 +638,9 @@ async fn media(
     };
     use tower::ServiceExt;
     // ServeFile's error type is Infallible: I/O problems come back as responses.
-    let Ok(r) = tower_http::services::ServeFile::new(path).oneshot(req).await;
+    let Ok(r) = tower_http::services::ServeFile::new(path)
+        .oneshot(req)
+        .await;
     r.into_response()
 }
 
