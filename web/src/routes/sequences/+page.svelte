@@ -2,10 +2,18 @@
   import { onMount } from 'svelte';
   import { goto } from '$app/navigation';
   import { api } from '$lib/api';
+  import SongPicker from '$lib/SongPicker.svelte';
+  import type { Song } from '$lib/songs';
 
   let sequences = $state<string[]>([]);
   let msg = $state('');
   let gen = $state({ audio: '', sequence: '', strobe_allowed: false });
+  let nameTouched = $state(false);
+
+  function pickSong(s: Song) {
+    gen.audio = s.path;
+    if (!nameTouched || !gen.sequence) gen.sequence = s.suggested_name;
+  }
   let job = $state<string | null>(null);
   let jobState = $state('');
 
@@ -47,10 +55,14 @@
   <form onsubmit={generate}>
     <h2>Generate from a song</h2>
     <p class="muted">The worker finds beats, bars and sections, then lays out effects each light can actually show. Anything you edit afterwards is kept when you regenerate.</p>
-    <label>Audio file in the project's audio folder <input required bind:value={gen.audio} placeholder="carol-of-the-bells.mp3" /></label>
-    <label>Sequence name <input required bind:value={gen.sequence} placeholder="Carol of the Bells" /></label>
+    <div class="field">
+      <span class="label">Song</span>
+      <SongPicker selected={gen.audio} onpick={pickSong} />
+      {#if gen.audio}<p class="chosen">Chosen: <strong>{gen.audio}</strong></p>{/if}
+    </div>
+    <label>Sequence name <input required bind:value={gen.sequence} oninput={() => (nameTouched = true)} title="Letters, numbers, spaces, - and _" placeholder="Carol of the Bells" /></label>
     <label class="check"><input type="checkbox" bind:checked={gen.strobe_allowed} /> Allow flashing effects (capped at 4 Hz)</label>
-    <button class="primary">Generate sequence</button>
+    <button class="primary" disabled={!gen.audio}>Generate sequence</button>
     {#if job}<p aria-live="polite">Job {jobState}</p>{/if}
   </form>
 
@@ -68,6 +80,8 @@
   .list a { color: var(--ink); }
   .cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 2rem; margin-top: 2rem; }
   form { display: grid; gap: .75rem; align-content: start; }
-  label { display: grid; gap: .3rem; }
+  label, .field { display: grid; gap: .3rem; }
+  .label { color: var(--ink); }
+  .chosen { margin: 0; color: var(--muted); overflow-wrap: anywhere; }
   .check { display: flex; gap: .5rem; align-items: center; }
 </style>

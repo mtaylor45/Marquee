@@ -5,6 +5,7 @@ pub mod calendar;
 pub mod demo;
 pub mod ecosystems;
 pub mod engine;
+pub mod library;
 pub mod ma;
 pub mod mcp;
 pub mod media;

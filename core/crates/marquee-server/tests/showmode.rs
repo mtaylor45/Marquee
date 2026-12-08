@@ -114,9 +114,12 @@ async fn show_mode_follows_music_assistant() {
     let _ = std::fs::remove_dir_all(&dir);
     let p = Project::open(&dir).unwrap();
     demo::write(&p).unwrap();
-    write_wav(&p.root.join("audio/song one.wav"));
+    // A song deep in a library, with ordinary song-title punctuation.
+    let rel = "Mariah Carey/Merry Christmas (Deluxe)/Rockin' & Rollin'/song one.wav";
+    std::fs::create_dir_all(p.root.join("audio").join(rel).parent().unwrap()).unwrap();
+    write_wav(&p.root.join("audio").join(rel));
     let mut seq = p.sequence("demo").unwrap();
-    seq.audio = Some("song one.wav".into());
+    seq.audio = Some(rel.into());
     p.save_sequence("demo", &seq).unwrap();
 
     // Real HTTP server so the fake player can fetch the media link.

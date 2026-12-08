@@ -89,6 +89,18 @@ class AnalysisTest(unittest.TestCase):
         overl = [e for e in effects if e["target"] == locked["target"] and e["id"] != locked["id"] and e["start_ms"] < locked["end_ms"] and locked["start_ms"] < e["end_ms"] and e.get("generated_by")]
         self.assertEqual(overl, [])
 
+    def test_generate_records_the_library_path(self):
+        proj = self.root / "proj-lib"
+        song_dir = proj / "audio" / "Bing Crosby" / "White Christmas (1947)"
+        song_dir.mkdir(parents=True)
+        (proj / "layout.json").write_text(json.dumps(LAYOUT))
+        (proj / "devices.json").write_text(json.dumps(DEVICES))
+        song = song_dir / "01 White Christmas.wav"
+        song.write_bytes(self.wav.read_bytes())
+        seq = cli.generate(proj, song, "White Christmas", stems=False, lyrics=False)
+        self.assertEqual(seq["audio"], "Bing Crosby/White Christmas (1947)/01 White Christmas.wav")
+        self.assertEqual(cli.library_path(proj, self.wav), "song.wav", "outside the library: file name only")
+
     def test_cli_generate_writes_valid_sequence(self):
         proj = self.root / "proj"
         (proj / "sequences").mkdir(parents=True)

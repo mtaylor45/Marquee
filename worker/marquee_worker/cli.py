@@ -20,6 +20,15 @@ def _load(p: Path, default):
     return json.loads(p.read_text()) if p.exists() else default
 
 
+def library_path(project: Path, audio: Path) -> str:
+    """The song's path relative to the project's music library (what show
+    mode needs), or just its file name if it lives elsewhere."""
+    try:
+        return audio.resolve().relative_to((project / "audio").resolve()).as_posix()
+    except ValueError:
+        return audio.name
+
+
 def generate(project: Path, audio: Path, name: str, *, strobe: bool = False, palette: list[str] | None = None,
              stems: bool = True, lyrics: bool = True) -> dict:
     analysis = pipeline.analyze(audio, project / "analysis", stems=stems, lyrics=lyrics)
@@ -28,6 +37,8 @@ def generate(project: Path, audio: Path, name: str, *, strobe: bool = False, pal
     seq_path = project / "sequences" / f"{name}.mqseq"
     existing = _load(seq_path, None)
     seq = autoseq.build_sequence(name, analysis, layout, devices, existing, palette=palette, strobe_allowed=strobe)
+    seq["audio"] = library_path(project, audio)
+    seq["audio_hash"] = analysis.get("hash")
     targets = {f["id"] for f in layout.get("fixtures", [])} | {g["id"] for g in layout.get("groups", [])}
     problems = validate.validate(seq, strobe_allowed=strobe, known_targets=targets or None)
     if problems:

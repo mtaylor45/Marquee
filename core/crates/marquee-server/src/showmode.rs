@@ -104,13 +104,7 @@ impl ShowMode {
             .audio
             .clone()
             .ok_or_else(|| anyhow!("{sequence} has no song; set its audio file first"))?;
-        if !crate::project::valid_name(&audio) {
-            bail!("audio file name {audio:?} isn't allowed");
-        }
-        let path = self.project.root.join("audio").join(&audio);
-        if !path.exists() {
-            bail!("audio/{audio} isn't in the project");
-        }
+        let path = crate::library::resolve(&self.project.root, &audio)?;
         let url = self.link_for(path)?;
         let key = url
             .split("/media/")

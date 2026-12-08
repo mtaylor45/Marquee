@@ -76,6 +76,7 @@ pub fn router(state: AppState) -> Router {
         .route("/api/music/players", get(music_players))
         .route("/api/calibrate/audio/start", post(calibrate_audio_start))
         .route("/api/calibrate/audio/result", post(calibrate_audio_result))
+        .route("/api/audio", get(audio_search))
         .route("/api/analyze", post(analyze))
         .route("/api/analyze/:job", get(analyze_status))
         .route("/api/catalog", get(catalog))
@@ -798,7 +799,7 @@ async fn ws_session(mut sock: WebSocket, s: AppState) {
 
 #[derive(Deserialize, serde::Serialize)]
 struct AnalyzeReq {
-    /// File name under `<project>/audio/`.
+    /// Song path relative to `<project>/audio/` (subfolders allowed).
     audio: String,
     sequence: String,
     #[serde(default)]
@@ -809,15 +810,14 @@ struct AnalyzeReq {
 
 /// Queue an analysis + auto-sequence job for the Python worker.
 async fn analyze(State(s): State<AppState>, Json(r): Json<AnalyzeReq>) -> R<Json<Value>> {
-    if !crate::project::valid_name(&r.sequence) || !crate::project::valid_name(&r.audio) {
-        return Err(ApiError(StatusCode::BAD_REQUEST, "invalid name".into()));
-    }
-    if !s.project.root.join("audio").join(&r.audio).exists() {
+    if !crate::project::valid_name(&r.sequence) {
         return Err(ApiError(
-            StatusCode::NOT_FOUND,
-            format!("audio/{} not found", r.audio),
+            StatusCode::BAD_REQUEST,
+            "sequence names may use letters, numbers, spaces, - and _".into(),
         ));
     }
+    crate::library::resolve(&s.project.root, &r.audio)
+        .map_err(|e| ApiError(StatusCode::NOT_FOUND, e.to_string()))?;
     let q = s.project.root.join("analysis").join("queue");
     std::fs::create_dir_all(&q)?;
     let job = format!(
@@ -1093,4 +1093,34 @@ async fn setup_apply(
     Ok(Json(serde_json::to_value(crate::setup::apply(
         &s.project, &plan,
     )?)?))
+}
+
+#[derive(Deserialize)]
+struct AudioQuery {
+    #[serde(default)]
+    q: String,
+    #[serde(default)]
+    limit: Option<usize>,
+    /// Rescan the library instead of using the 10-minute cached listing.
+    #[serde(default)]
+    refresh: bool,
+}
+
+/// Search the music library (`<project>/audio`, subfolders included).
+async fn audio_search(State(s): State<AppState>, Query(q): Query<AudioQuery>) -> R<Json<Value>> {
+    let root = s.project.root.clone();
+    let limit = q.limit.unwrap_or(50).clamp(1, 500);
+    let (hits, total, library) = tokio::task::spawn_blocking(move || {
+        let idx = crate::library::index(&root, q.refresh);
+        let (hits, total) = crate::library::search(&idx, &q.q, limit);
+        (hits, total, idx.len())
+    })
+    .await?;
+    let songs: Vec<Value> = hits
+        .into_iter()
+        .map(|h| json!({"path": h.path, "size": h.size, "suggested_name": crate::library::suggest_sequence_name(&h.path)}))
+        .collect();
+    Ok(Json(
+        json!({"songs": songs, "total": total, "library_size": library}),
+    ))
 }
