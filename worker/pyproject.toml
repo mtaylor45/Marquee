@@ -2,7 +2,7 @@
 name = "marquee-worker"
 version = "0.1.0"
 description = "Marquee analysis worker: beats, bars, sections, stems, words and the auto-sequencer"
-license = { text = "MIT" }
+license = "MIT"
 requires-python = ">=3.10"
 dependencies = ["numpy>=1.24"]
 
@@ -16,7 +16,7 @@ full = ["soundfile>=0.12", "librosa>=0.10", "demucs>=4.0", "faster-whisper>=1.0"
 marquee-worker = "marquee_worker.cli:main"
 
 [build-system]
-requires = ["setuptools>=68"]
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [tool.setuptools]

@@ -10,6 +10,7 @@ pub mod device;
 pub mod layout;
 pub mod schedule;
 pub mod sequence;
+pub mod theme;
 pub mod tier;
 pub mod timing;
 
@@ -21,6 +22,7 @@ pub use schedule::{Playlist, PlaylistItem, Schedule, Trigger, TriggerSource};
 pub use sequence::{
     CurvePoint, EffectInstance, Layer, Palette, Sequence, TimingMark, TimingTrack, ValueCurve,
 };
+pub use theme::{SceneRef, ThemeCollection, ThemeLibrary};
 pub use tier::Tier;
 pub use timing::{NativeTransition, TimingProfile};
 

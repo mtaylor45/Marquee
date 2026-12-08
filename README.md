@@ -34,6 +34,9 @@ over a second. Marquee's core is built around that:
 * **AI-assisted sequencing** — beats, bars, sections, stems and lyrics drive
   a tier-aware auto-sequencer; anything you edit is locked and survives
   regeneration. An MCP endpoint lets an LLM drive the same loop.
+  Built-in scenes (the *Christmas at Hogwarts* collection ships with it) give
+  a sequence or any part of it a ready-made palette and choreography; see
+  `docs/themes.md`.
 
 ## Music
 
@@ -73,14 +76,14 @@ example.
 | `core/crates/marquee-interop` | xLights `.xsq` / rgbeffects / networks / `.xtiming` |
 | `core/crates/marquee-server` | `marquee` binary: REST, WebSocket, MCP, playback engine, calendar + sunset scheduler, Music Assistant client |
 | `sdk/{rust,python,ts}` | Plugin SDKs (JSON-RPC over stdio) — see `docs/plugin-sdk.md` |
-| `catalog/` | Ecosystems and device models (data, overridable per project) |
+| `catalog/` | Ecosystems, device models and scene/theme collections (data, overridable per project) |
 | `examples/plans/` | Setup plans: devices + placements + groups, applied with `marquee setup apply` |
 | `drivers/` | Out-of-process plugins: `lumitunes` (TS; light, outlets, speaker), `leap` (Caséta; dimmers, plugs, switches), `ha-entity` (HA lights and switches) |
 | `worker/` | Python analysis worker + auto-sequencer |
 | `web/` | SvelteKit PWA editor |
 | `ha-integration/` | HACS custom integration |
 | `deploy/` | Dockerfiles, compose, Swarm stack, Nginx, udev |
-| `docs/` | Architecture, devices, latency, file formats, deployment, roadmap |
+| `docs/` | Architecture, devices, latency, file formats, deployment, roadmap, scenes, UX review |
 
 ## Quick start (no hardware)
 

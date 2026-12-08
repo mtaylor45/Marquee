@@ -1,8 +1,8 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { goto } from '$app/navigation';
-  import { api } from '$lib/api';
-  import { addClick, snapM, slug, toPlacement, uniqueId, type P } from '$lib/placement';
+  import { api } from '#lib/api';
+  import { addClick, snapM, slug, toPlacement, uniqueId, type P } from '#lib/placement';
 
   let catalog = $state<any>({ ecosystems: [], models: [] });
   let layout = $state<any>({ fixtures: [] });

@@ -388,3 +388,344 @@ async fn audio_search_finds_songs_in_subfolders() {
         StatusCode::NOT_FOUND
     );
 }
+
+#[tokio::test]
+async fn theme_library_is_served_and_protected() {
+    let (app, _p, _d) = setup(Some("secret"));
+    assert_eq!(
+        call(&app, "GET", "/api/themes", None).await.0,
+        StatusCode::UNAUTHORIZED
+    );
+    let (app, _p, _d) = setup(None);
+    let (st, b) = call(&app, "GET", "/api/themes", None).await;
+    assert_eq!(st, StatusCode::OK);
+    let v = js(&b);
+    let t = &v["themes"][0];
+    assert_eq!(t["id"], "christmas-at-hogwarts");
+    assert_eq!(t["name"], "Christmas at Hogwarts");
+    assert_eq!(t["source"], "builtin");
+    assert_eq!(t["scenes"].as_array().unwrap().len(), 12);
+    assert_eq!(t["scenes"][0]["key"], "christmas-at-hogwarts:great-hall");
+    assert_eq!(
+        t["scenes"][0]["palette"][0],
+        json!({"id": "cranberry", "name": "Cranberry", "hex": "#821821", "rgb": {"r": 130, "g": 24, "b": 33}})
+    );
+    assert_eq!(v["problems"], json!([]));
+
+    let (st, b) = call(&app, "GET", "/api/themes/christmas-at-hogwarts", None).await;
+    assert_eq!(st, StatusCode::OK);
+    assert_eq!(js(&b)["scenes"][11]["name"], "Hufflepuff");
+    assert_eq!(
+        call(&app, "GET", "/api/themes/nope", None).await.0,
+        StatusCode::NOT_FOUND
+    );
+
+    let (_, b) = call(
+        &app,
+        "GET",
+        "/api/themes/recommend?title=05%20Hedwig%27s%20Theme.mp3",
+        None,
+    )
+    .await;
+    assert_eq!(js(&b)[0]["key"], "christmas-at-hogwarts:hedwigs-flight");
+}
+
+#[tokio::test]
+async fn project_themes_extend_the_library_and_bad_files_are_reported() {
+    let (app, p, _d) = setup(None);
+    let dir = p.root.join("catalog").join("themes");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("broken.json"), "{").unwrap();
+    let mut mine: Value = serde_json::from_str(include_str!(
+        "../../../../catalog/themes/christmas-at-hogwarts.json"
+    ))
+    .unwrap();
+    mine["id"] = json!("our-street");
+    mine["name"] = json!("Our street");
+    mine["scenes"][0]["looks"]["calm"]["type"] = json!("strobe");
+    std::fs::write(dir.join("bad.json"), mine.to_string()).unwrap();
+    mine["scenes"][0]["looks"]["calm"]["type"] = json!("color_wash");
+    std::fs::write(dir.join("ok.json"), mine.to_string()).unwrap();
+    let v = js(&call(&app, "GET", "/api/themes", None).await.1);
+    let ids: Vec<_> = v["themes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|t| t["id"].as_str().unwrap().to_string())
+        .collect();
+    assert_eq!(ids, vec!["christmas-at-hogwarts", "our-street"]);
+    let problems = v["problems"].to_string();
+    assert!(
+        problems.contains("broken.json") && problems.contains("strobe flashes"),
+        "{problems}"
+    );
+}
+
+#[tokio::test]
+async fn applying_a_scene_returns_an_unsaved_sequence() {
+    let (app, p, _d) = setup(None);
+    let seq = serde_json::to_value(p.sequence("demo").unwrap()).unwrap();
+    let body = json!({"sequence": seq, "scene": "christmas-at-hogwarts:yule-ball", "mode": "full", "scope": {"kind": "sequence"}});
+    let (st, b) = call(&app, "POST", "/api/themes/apply", Some(body)).await;
+    assert_eq!(st, StatusCode::OK, "{}", String::from_utf8_lossy(&b));
+    let v = js(&b);
+    assert!(v["summary"]["added"].as_u64().unwrap() > 0);
+    let out: marquee_model::Sequence = serde_json::from_value(v["sequence"].clone()).unwrap();
+    out.validate().unwrap();
+    assert!(out
+        .effects()
+        .any(|e| e.scene.as_ref().is_some_and(|s| s.scene == "yule-ball")));
+    assert_eq!(
+        serde_json::to_value(p.sequence("demo").unwrap()).unwrap(),
+        seq,
+        "nothing saved"
+    );
+
+    let bad = json!({"sequence": seq, "scene": "christmas-at-hogwarts:nope", "mode": "palette", "scope": {"kind": "sequence"}});
+    assert_eq!(
+        call(&app, "POST", "/api/themes/apply", Some(bad)).await.0,
+        StatusCode::BAD_REQUEST
+    );
+}
+
+#[tokio::test]
+async fn generating_with_a_scene_queues_its_exact_palette() {
+    let (app, p, _d) = setup(None);
+    std::fs::create_dir_all(p.root.join("audio")).unwrap();
+    std::fs::write(p.root.join("audio/song.wav"), b"RIFF").unwrap();
+    let job = |b: &[u8]| -> Value {
+        let id = js(b)["job"].as_str().unwrap().to_string();
+        serde_json::from_str(
+            &std::fs::read_to_string(p.root.join(format!("analysis/queue/{id}.json"))).unwrap(),
+        )
+        .unwrap()
+    };
+    // Palette only: just the palette (+ provenance) for the existing auto-sequencer.
+    let (st, b) = call(&app, "POST", "/api/analyze", Some(json!({"audio": "song.wav", "sequence": "Waltz", "scene": "christmas-at-hogwarts:yule-ball"}))).await;
+    assert_eq!(st, StatusCode::OK);
+    let j = job(&b);
+    assert_eq!(
+        j["palette"],
+        json!(["#25265C", "#53478F", "#9E88C8", "#B9D4E8", "#F6F0FF"])
+    );
+    assert_eq!(j["scene"]["scene"], "yule-ball");
+    assert!(j.get("style").is_none());
+    // Full scene: resolved looks for the worker.
+    let (_, b) = call(&app, "POST", "/api/analyze", Some(json!({"audio": "song.wav", "sequence": "Waltz", "scene": "christmas-at-hogwarts:yule-ball", "scene_mode": "full"}))).await;
+    let j = job(&b);
+    assert!(j["style"]["looks"]["default"]["chorus"]["rich"]["base"]["type"].is_string());
+    // Automatic palette: unchanged request shape.
+    let (_, b) = call(
+        &app,
+        "POST",
+        "/api/analyze",
+        Some(json!({"audio": "song.wav", "sequence": "Auto"})),
+    )
+    .await;
+    let j = job(&b);
+    assert!(j.get("palette").is_none() && j.get("scene").is_none());
+    // Both a palette and a scene is ambiguous.
+    let (st, _) = call(&app, "POST", "/api/analyze", Some(json!({"audio": "song.wav", "sequence": "X", "scene": "christmas-at-hogwarts:yule-ball", "palette": ["#ffffff"]}))).await;
+    assert_eq!(st, StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
+async fn layout_roles_are_validated() {
+    let (app, p, _d) = setup(None);
+    let mut l = serde_json::to_value(p.layout().unwrap()).unwrap();
+    l["roles"] =
+        json!({"roofline": ["roof"], "entrance_lantern": ["sconces"], "pathway": ["path"]});
+    assert_eq!(
+        call(&app, "PUT", "/api/layout", Some(l.clone())).await.0,
+        StatusCode::OK
+    );
+    assert_eq!(
+        p.layout().unwrap().fixture_roles()["sconce-side"],
+        "entrance_lantern"
+    );
+    l["roles"] = json!({"garage": ["roof"]});
+    assert_eq!(
+        call(&app, "PUT", "/api/layout", Some(l.clone())).await.0,
+        StatusCode::BAD_REQUEST
+    );
+    l["roles"] = json!({"roofline": ["roof"], "pathway": ["house"]});
+    assert_eq!(
+        call(&app, "PUT", "/api/layout", Some(l)).await.0,
+        StatusCode::BAD_REQUEST
+    );
+}
+
+#[tokio::test]
+async fn mcp_scene_tools() {
+    let (app, p, _d) = setup(None);
+    let tool = |id: u32, name: &str, args: Value| json!({"jsonrpc": "2.0", "id": id, "method": "tools/call", "params": {"name": name, "arguments": args}});
+    let text = |v: &Value| -> Value {
+        serde_json::from_str(v["result"]["content"][0]["text"].as_str().unwrap())
+            .unwrap_or(Value::Null)
+    };
+
+    let v = js(&call(
+        &app,
+        "POST",
+        "/mcp",
+        Some(tool(1, "list_themes", json!({}))),
+    )
+    .await
+    .1);
+    assert_eq!(
+        text(&v)["themes"][0]["scenes"].as_array().unwrap().len(),
+        12
+    );
+    let v = js(&call(
+        &app,
+        "POST",
+        "/mcp",
+        Some(tool(
+            2,
+            "get_scene",
+            json!({"scene": "christmas-at-hogwarts:spellbound"}),
+        )),
+    )
+    .await
+    .1);
+    assert_eq!(text(&v)["scene"]["palette"][2]["hex"], "#30B9C4");
+
+    // Lock one effect as a person would, then let MCP apply a full scene.
+    let mut seq = p.sequence("demo").unwrap();
+    let locked = {
+        let e = seq.layers[0].effects.first_mut().unwrap();
+        e.locked = true;
+        e.clone()
+    };
+    p.save_sequence("demo", &seq).unwrap();
+    let v = js(&call(&app, "POST", "/mcp", Some(tool(3, "apply_scene", json!({"sequence": "demo", "scene": "christmas-at-hogwarts:great-hall", "mode": "full", "replace_locked": true})))).await.1);
+    assert!(v["result"].get("isError").is_none(), "{v}");
+    assert!(text(&v)["added"].as_u64().unwrap() > 0);
+    let after = p.sequence("demo").unwrap();
+    assert_eq!(
+        after.effects().find(|e| e.id == locked.id),
+        Some(&locked),
+        "locked effect untouched"
+    );
+    assert!(after
+        .effects()
+        .any(|e| e.generated_by.as_deref() == Some("mcp") && e.scene.is_some()));
+    // MCP cannot recolour a locked effect.
+    let v = js(&call(&app, "POST", "/mcp", Some(tool(4, "apply_scene", json!({"sequence": "demo", "scene": "christmas-at-hogwarts:great-hall", "mode": "palette", "scope": {"kind": "effect", "effect": locked.id}})))).await.1);
+    assert_eq!(v["result"]["isError"], true);
+}
+
+#[tokio::test]
+async fn generation_jobs_are_listed_cancelled_and_cleared() {
+    let (app, p, _d) = setup(None);
+    std::fs::create_dir_all(p.root.join("audio")).unwrap();
+    std::fs::write(p.root.join("audio/song.wav"), b"RIFF").unwrap();
+    let q = p.root.join("analysis/queue");
+    // No worker yet.
+    let (st, b) = call(&app, "GET", "/api/analyze", None).await;
+    assert_eq!(st, StatusCode::OK);
+    let v = js(&b);
+    assert_eq!(v["worker"]["alive"], false);
+    assert_eq!(v["jobs"], json!([]));
+
+    let (_, b) = call(
+        &app,
+        "POST",
+        "/api/analyze",
+        Some(json!({"audio": "song.wav", "sequence": "First"})),
+    )
+    .await;
+    let first = js(&b)["job"].as_str().unwrap().to_string();
+    std::thread::sleep(std::time::Duration::from_millis(5));
+    let (_, b) = call(
+        &app,
+        "POST",
+        "/api/analyze",
+        Some(json!({"audio": "song.wav", "sequence": "Second"})),
+    )
+    .await;
+    let second = js(&b)["job"].as_str().unwrap().to_string();
+
+    // A live worker picks up the first one.
+    let now = chrono::Utc::now().timestamp_millis() as f64 / 1000.0;
+    std::fs::write(
+        q.join("worker.alive"),
+        json!({"at": now, "pid": 1, "job": first}).to_string(),
+    )
+    .unwrap();
+    std::fs::write(
+        q.join(format!("{first}.status")),
+        json!({"state": "running", "sequence": "First", "started_at": now}).to_string(),
+    )
+    .unwrap();
+    let v = js(&call(&app, "GET", "/api/analyze", None).await.1);
+    assert_eq!(v["worker"]["alive"], true);
+    let jobs = v["jobs"].as_array().unwrap();
+    assert_eq!(jobs.len(), 2);
+    assert_eq!(jobs[0]["sequence"], "Second", "newest first");
+    assert_eq!(jobs[0]["state"], "queued");
+    assert_eq!(jobs[1]["state"], "running");
+
+    // Running jobs can't be removed; queued ones can be cancelled.
+    let (st, _) = call(&app, "DELETE", &format!("/api/analyze/{first}"), None).await;
+    assert_eq!(st, StatusCode::CONFLICT);
+    let (st, _) = call(&app, "DELETE", &format!("/api/analyze/{second}"), None).await;
+    assert_eq!(st, StatusCode::OK);
+    assert!(!q.join(format!("{second}.json")).exists());
+
+    // Finished: the worker removed the spec; the result can be cleared.
+    std::fs::remove_file(q.join(format!("{first}.json"))).unwrap();
+    std::fs::write(
+        q.join(format!("{first}.status")),
+        json!({"state": "error", "error": "boom", "sequence": "First", "finished_at": now})
+            .to_string(),
+    )
+    .unwrap();
+    let v = js(&call(&app, "GET", "/api/analyze", None).await.1);
+    assert_eq!(v["jobs"][0]["state"], "error");
+    assert_eq!(v["jobs"][0]["error"], "boom");
+    let (st, _) = call(&app, "DELETE", &format!("/api/analyze/{first}"), None).await;
+    assert_eq!(st, StatusCode::OK);
+    let v = js(&call(&app, "GET", "/api/analyze", None).await.1);
+    assert_eq!(v["jobs"], json!([]));
+    let (st, _) = call(&app, "DELETE", "/api/analyze/nope", None).await;
+    assert_eq!(st, StatusCode::NOT_FOUND);
+
+    // A stale heartbeat means the worker stopped.
+    std::fs::write(
+        q.join("worker.alive"),
+        json!({"at": now - 120.0}).to_string(),
+    )
+    .unwrap();
+    assert_eq!(
+        js(&call(&app, "GET", "/api/analyze", None).await.1)["worker"]["alive"],
+        false
+    );
+}
+
+#[tokio::test]
+async fn unsaved_sequences_can_be_previewed() {
+    let (app, _, _d) = setup(None);
+    let mut seq = js(&call(&app, "GET", "/api/sequences/demo", None).await.1);
+    for l in seq["layers"].as_array_mut().unwrap() {
+        l["effects"] = json!([]);
+    }
+    let (st, b) = call(&app, "POST", "/api/preview", Some(seq)).await;
+    assert_eq!(st, StatusCode::OK);
+    let v = js(&b);
+    let roof = v["lanes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|l| l["device"] == "roof")
+        .unwrap();
+    // No effects: every frame is dark.
+    for ev in roof["events"].as_array().unwrap() {
+        for c in ev[1].as_array().unwrap() {
+            assert_eq!(c, "#000000");
+        }
+    }
+    // Nothing was saved.
+    let saved = js(&call(&app, "GET", "/api/sequences/demo", None).await.1);
+    assert!(!saved["layers"][0]["effects"].as_array().unwrap().is_empty());
+}

@@ -133,6 +133,10 @@ pub struct EffectInstance {
     /// `None` for human-authored; `Some("marquee-auto/0.1")` etc. for generated.
     #[serde(default)]
     pub generated_by: Option<String>,
+    /// Which theme scene produced this effect, if any. Informational only:
+    /// the colours and parameters above are what renders.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scene: Option<crate::theme::SceneRef>,
 }
 
 impl EffectInstance {
@@ -354,6 +358,7 @@ mod tests {
             palette: Default::default(),
             locked: false,
             generated_by: Some("t".into()),
+            scene: None,
         }
     }
 

@@ -223,6 +223,7 @@ pub fn import(s: &str) -> Result<(Sequence, Lossiness)> {
                     palette: parse_palette(&pal_raw),
                     locked: true,
                     generated_by: None,
+                    scene: None,
                 });
             }
         }

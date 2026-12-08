@@ -238,6 +238,7 @@ mod tests {
                 buffer_style: BufferStyle::AsOneCanvas,
             }],
             background: None,
+            roles: Default::default(),
         }
     }
 
@@ -254,6 +255,7 @@ mod tests {
             },
             locked: false,
             generated_by: None,
+            scene: None,
         }
     }
 

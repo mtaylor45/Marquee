@@ -35,6 +35,7 @@ fn fx(
         },
         locked: false,
         generated_by: Some("demo".into()),
+        scene: None,
     }
 }
 

@@ -1,0 +1,353 @@
+{
+  "schema": 1,
+  "id": "christmas-at-hogwarts",
+  "name": "Christmas at Hogwarts",
+  "version": 1,
+  "description": "An immersive, enchanted Christmas lighting collection inspired by candlelit castle halls, snowy grounds, magical spells, winter moonlight, Hogwarts house colours and warm golden lanterns. Cinematic and atmospheric rather than flashy.",
+  "categories": [
+    { "id": "scenes", "name": "Scenes" },
+    { "id": "houses", "name": "Hogwarts Houses" }
+  ],
+  "colors": {
+    "cranberry": { "name": "Cranberry", "hex": "#821821" },
+    "evergreen": { "name": "Evergreen", "hex": "#16543A" },
+    "antique-gold": { "name": "Antique gold", "hex": "#D4AF37" },
+    "candlelight": { "name": "Candlelight", "hex": "#FFC879" },
+    "ivory": { "name": "Ivory", "hex": "#FFF0CF" },
+
+    "midnight": { "name": "Midnight", "hex": "#121C50" },
+    "indigo": { "name": "Indigo", "hex": "#4245A8" },
+    "amethyst": { "name": "Amethyst", "hex": "#8D64CF" },
+    "moonlight": { "name": "Moonlight", "hex": "#A9D8F5" },
+    "starlight": { "name": "Starlight", "hex": "#F1F5FF" },
+
+    "winter-blue": { "name": "Winter blue", "hex": "#173F68" },
+    "glacier": { "name": "Glacier", "hex": "#498AB9" },
+    "ice-crystal": { "name": "Ice crystal", "hex": "#9AD6ED" },
+    "silver-frost": { "name": "Silver frost", "hex": "#CCDCEB" },
+    "snow": { "name": "Snow", "hex": "#F4FAFF" },
+
+    "burgundy": { "name": "Burgundy", "hex": "#650F20" },
+    "scarlet": { "name": "Scarlet", "hex": "#A32638" },
+    "old-gold": { "name": "Old gold", "hex": "#C38A28" },
+    "ember": { "name": "Ember", "hex": "#ECA44A" },
+    "firelight": { "name": "Firelight", "hex": "#FFD6A0" },
+
+    "royal-blue": { "name": "Royal blue", "hex": "#25265C" },
+    "velvet-violet": { "name": "Velvet violet", "hex": "#53478F" },
+    "lilac": { "name": "Lilac", "hex": "#9E88C8" },
+    "crystal": { "name": "Crystal", "hex": "#B9D4E8" },
+    "pearl": { "name": "Pearl", "hex": "#F6F0FF" },
+
+    "pine-shadow": { "name": "Pine shadow", "hex": "#10382C" },
+    "forest": { "name": "Forest", "hex": "#1D684F" },
+    "jade": { "name": "Jade", "hex": "#438772" },
+    "enchanted-mist": { "name": "Enchanted mist", "hex": "#497888" },
+    "lantern": { "name": "Lantern", "hex": "#CFB56A" },
+
+    "magic-violet": { "name": "Magic violet", "hex": "#5727A3" },
+    "orchid": { "name": "Orchid", "hex": "#9852D4" },
+    "spell-blue": { "name": "Spell blue", "hex": "#30B9C4" },
+    "golden-sparks": { "name": "Golden sparks", "hex": "#F2C052" },
+    "flash-white": { "name": "Flash white", "hex": "#F8F5FF" },
+
+    "hearth": { "name": "Hearth", "hex": "#66251B" },
+    "copper": { "name": "Copper", "hex": "#AC5425" },
+    "amber": { "name": "Amber", "hex": "#E49A40" },
+    "honey": { "name": "Honey", "hex": "#FFC777" },
+    "warm-ivory": { "name": "Warm ivory", "hex": "#FFE8BF" },
+
+    "gryffindor-crimson": { "name": "Gryffindor crimson", "hex": "#740E20" },
+    "gryffindor-scarlet": { "name": "Gryffindor scarlet", "hex": "#AD2439" },
+    "gryffindor-gold": { "name": "Gryffindor gold", "hex": "#D3A625" },
+    "gryffindor-light-gold": { "name": "Gryffindor light gold", "hex": "#FFD77D" },
+
+    "slytherin-deep-green": { "name": "Slytherin deep green", "hex": "#103D2B" },
+    "slytherin-green": { "name": "Slytherin green", "hex": "#236B49" },
+    "slytherin-silver": { "name": "Slytherin silver", "hex": "#A8B5BB" },
+    "slytherin-light-silver": { "name": "Slytherin light silver", "hex": "#E0E7E9" },
+
+    "ravenclaw-deep-sapphire": { "name": "Ravenclaw deep sapphire", "hex": "#102650" },
+    "ravenclaw-sapphire": { "name": "Ravenclaw sapphire", "hex": "#284D8B" },
+    "ravenclaw-bronze": { "name": "Ravenclaw bronze", "hex": "#A47542" },
+    "ravenclaw-light-bronze": { "name": "Ravenclaw light bronze", "hex": "#D2AA71" },
+
+    "hufflepuff-charcoal": { "name": "Hufflepuff charcoal", "hex": "#211C16" },
+    "hufflepuff-ochre": { "name": "Hufflepuff ochre", "hex": "#8D6521" },
+    "hufflepuff-yellow": { "name": "Hufflepuff yellow", "hex": "#E6B422" },
+    "hufflepuff-light-yellow": { "name": "Hufflepuff light yellow", "hex": "#FFE39A" }
+  },
+  "scenes": [
+    {
+      "id": "great-hall",
+      "name": "Christmas in the Great Hall",
+      "category": "scenes",
+      "mood": ["Traditional", "grand", "festive"],
+      "description": "Candlelit castle hall: slow cranberry and evergreen washes, warm gold, and a few golden twinkles.",
+      "choreography": "Slow colour washes, alternating red and green, restrained golden twinkles and warm illumination.",
+      "palette": ["cranberry", "evergreen", "antique-gold", "candlelight", "ivory"],
+      "motion": 0.4,
+      "brightness": { "default": 0.8, "roofline": 0.8, "architectural_uplighting": 0.65, "pathway": 0.45, "entrance_lantern": 0.55 },
+      "roles": {
+        "roofline": ["cranberry", "evergreen", "antique-gold"],
+        "architectural_uplighting": ["antique-gold", "evergreen"],
+        "pathway": ["ivory"],
+        "entrance_lantern": ["candlelight"]
+      },
+      "looks": {
+        "calm": { "type": "color_wash" },
+        "lift": { "type": "bars", "params": { "bands": 2 } },
+        "sparkle": { "type": "twinkle", "params": { "density": 0.08 }, "colors": ["antique-gold", "candlelight"] }
+      },
+      "applications": ["Processionals and grand orchestral pieces", "Traditional carols"]
+    },
+    {
+      "id": "hedwigs-flight",
+      "name": "Hedwig's Flight",
+      "category": "scenes",
+      "mood": ["Mysterious", "enchanted", "celestial"],
+      "description": "Night flight under the stars: blue and violet waves travel the roofline with the odd white sparkle.",
+      "choreography": "Traveling blue and violet waves, graceful chases and occasional white sparkles.",
+      "palette": ["midnight", "indigo", "amethyst", "moonlight", "starlight"],
+      "motion": 0.6,
+      "brightness": { "default": 0.7, "roofline": 0.7, "architectural_uplighting": 0.45, "pathway": 0.4, "entrance_lantern": 0.35 },
+      "roles": {
+        "roofline": ["midnight", "indigo", "amethyst", "moonlight"],
+        "architectural_uplighting": ["indigo", "amethyst"],
+        "pathway": ["moonlight"],
+        "entrance_lantern": ["starlight"]
+      },
+      "looks": {
+        "calm": { "type": "wave", "params": { "wavelength": 0.6 } },
+        "lift": { "type": "chase", "params": { "width": 0.25 } },
+        "sparkle": { "type": "twinkle", "params": { "density": 0.06 }, "colors": ["starlight"] }
+      },
+      "applications": ["Soaring, lilting themes", "Celeste and music-box melodies"]
+    },
+    {
+      "id": "winter-at-hogwarts",
+      "name": "Winter at Hogwarts",
+      "category": "scenes",
+      "mood": ["Snowy", "peaceful", "ethereal"],
+      "description": "Snow on the grounds: slow icy gradients, smooth fades and a restrained frosty shimmer.",
+      "choreography": "Slow gradients, smooth fades and restrained icy shimmer.",
+      "palette": ["winter-blue", "glacier", "ice-crystal", "silver-frost", "snow"],
+      "motion": 0.2,
+      "brightness": { "default": 0.65, "roofline": 0.65, "architectural_uplighting": 0.55, "pathway": 0.5, "entrance_lantern": 0.45 },
+      "roles": {
+        "roofline": ["glacier", "snow"],
+        "architectural_uplighting": ["winter-blue"],
+        "pathway": ["silver-frost"],
+        "entrance_lantern": ["warm-ivory"]
+      },
+      "looks": {
+        "calm": { "type": "color_wash" },
+        "lift": { "type": "wave", "params": { "wavelength": 0.8 } },
+        "sparkle": { "type": "twinkle", "params": { "density": 0.05 }, "colors": ["ice-crystal", "snow"] }
+      },
+      "applications": ["Quiet, reflective pieces", "Waltzes with a light touch"]
+    },
+    {
+      "id": "gryffindor-christmas",
+      "name": "Gryffindor Christmas",
+      "category": "scenes",
+      "mood": ["Warm", "nostalgic", "inviting"],
+      "description": "A common-room fire: rich burgundy washes, gentle firelight flicker and rising golden waves.",
+      "choreography": "Gentle firelight fluctuations, rich burgundy washes and rising golden waves.",
+      "palette": ["burgundy", "scarlet", "old-gold", "ember", "firelight"],
+      "motion": 0.25,
+      "brightness": { "default": 0.6, "roofline": 0.6, "architectural_uplighting": 0.5, "pathway": 0.4, "entrance_lantern": 0.6 },
+      "roles": {
+        "roofline": ["burgundy", "amber"],
+        "architectural_uplighting": ["copper", "firelight"],
+        "pathway": ["honey"],
+        "entrance_lantern": ["candlelight"]
+      },
+      "looks": {
+        "calm": { "type": "color_wash" },
+        "lift": { "type": "wave", "params": { "wavelength": 0.5 } },
+        "sparkle": { "type": "twinkle", "params": { "density": 0.2 }, "colors": ["ember", "firelight"] }
+      },
+      "applications": ["Heroic, warm themes", "Fireside carols"]
+    },
+    {
+      "id": "yule-ball",
+      "name": "The Yule Ball",
+      "category": "scenes",
+      "mood": ["Elegant", "glamorous", "magical"],
+      "description": "A ballroom in violet and pearl: smooth sweeps and graceful pulses that follow the beat of a waltz.",
+      "choreography": "Smooth sweeping transitions, graceful pulses and waltz-like movement where the song's beat analysis supports it.",
+      "palette": ["royal-blue", "velvet-violet", "lilac", "crystal", "pearl"],
+      "motion": 0.7,
+      "brightness": { "default": 0.85, "roofline": 0.85, "architectural_uplighting": 0.6, "pathway": 0.55, "entrance_lantern": 0.5 },
+      "roles": {
+        "roofline": ["velvet-violet", "royal-blue", "pearl"],
+        "architectural_uplighting": ["velvet-violet", "royal-blue"],
+        "pathway": ["crystal"],
+        "entrance_lantern": ["pearl"]
+      },
+      "looks": {
+        "calm": { "type": "wave", "params": { "wavelength": 0.7 } },
+        "lift": { "type": "pulse" },
+        "sparkle": { "type": "twinkle", "params": { "density": 0.06 }, "colors": ["pearl", "crystal"] }
+      },
+      "applications": ["Waltzes", "Ballroom and dance numbers"]
+    },
+    {
+      "id": "forbidden-forest",
+      "name": "The Forbidden Forest",
+      "category": "scenes",
+      "mood": ["Woodland", "mysterious", "ancient"],
+      "description": "Deep woodland greens, drifting teal mist and the glow of a distant lantern.",
+      "choreography": "Deep green washes, occasional teal movement and golden lantern accents.",
+      "palette": ["pine-shadow", "forest", "jade", "enchanted-mist", "lantern"],
+      "motion": 0.35,
+      "brightness": { "default": 0.45, "roofline": 0.45, "architectural_uplighting": 0.6, "pathway": 0.35, "entrance_lantern": 0.4 },
+      "roles": {
+        "roofline": ["forest", "enchanted-mist"],
+        "architectural_uplighting": ["forest"],
+        "pathway": ["jade", "lantern"],
+        "entrance_lantern": ["amber"]
+      },
+      "looks": {
+        "calm": { "type": "color_wash" },
+        "lift": { "type": "wave", "params": { "wavelength": 0.9 } },
+        "sparkle": { "type": "twinkle", "params": { "density": 0.05 }, "colors": ["lantern"] }
+      },
+      "applications": ["Dark, suspenseful passages", "Woodwind-led mysteries"]
+    },
+    {
+      "id": "spellbound",
+      "name": "Spellbound",
+      "category": "scenes",
+      "mood": ["Playful", "energetic", "magical"],
+      "description": "Spells in flight: colourful chases, travelling bursts and golden sparks. Never strobes.",
+      "choreography": "Controlled travelling bursts, colourful chases, meteors and magical sparkles. High motion does not enable flashing effects.",
+      "palette": ["magic-violet", "orchid", "spell-blue", "golden-sparks", "flash-white"],
+      "motion": 0.9,
+      "brightness": { "default": 0.95, "roofline": 0.95, "architectural_uplighting": 0.75, "pathway": 0.65, "entrance_lantern": 0.5 },
+      "roles": {
+        "roofline": ["magic-violet", "orchid", "spell-blue", "golden-sparks"],
+        "architectural_uplighting": ["magic-violet", "spell-blue"],
+        "pathway": ["golden-sparks"],
+        "entrance_lantern": ["warm-ivory"]
+      },
+      "looks": {
+        "calm": { "type": "chase", "params": { "width": 0.2 } },
+        "lift": { "type": "meteor", "params": { "tail": 0.3 } },
+        "sparkle": { "type": "twinkle", "params": { "density": 0.12 }, "colors": ["golden-sparks", "flash-white"] }
+      },
+      "applications": ["Fast, playful pieces", "Big finales"],
+      "notes": ["High motion intensity is translated into faster chases and meteors, never into strobe or shimmer."]
+    },
+    {
+      "id": "christmas-eve-candlelight",
+      "name": "Christmas Eve by Candlelight",
+      "category": "scenes",
+      "mood": ["Quiet", "timeless", "comforting"],
+      "description": "Nearly still, warm amber light that stays quiet even when the music swells.",
+      "choreography": "Smooth candlelight variations, slow amber fades and nearly static warm illumination.",
+      "palette": ["hearth", "copper", "amber", "honey", "warm-ivory"],
+      "motion": 0.1,
+      "brightness": { "default": 0.35, "roofline": 0.35, "architectural_uplighting": 0.4, "pathway": 0.35, "entrance_lantern": 0.6 },
+      "roles": {
+        "roofline": ["hearth", "copper", "amber"],
+        "architectural_uplighting": ["amber", "copper"],
+        "pathway": ["honey"],
+        "entrance_lantern": ["warm-ivory"]
+      },
+      "looks": {
+        "calm": { "type": "color_wash" },
+        "lift": { "type": "color_wash" }
+      },
+      "applications": ["Hymns and lullabies", "Closing numbers"]
+    },
+    {
+      "id": "house-gryffindor",
+      "name": "Gryffindor",
+      "category": "houses",
+      "mood": ["Brave", "bold", "warm"],
+      "description": "Scarlet and gold house banners.",
+      "choreography": "Scarlet and gold washes with banner-like bands on pixel lights.",
+      "palette": ["gryffindor-crimson", "gryffindor-scarlet", "gryffindor-gold", "gryffindor-light-gold"],
+      "motion": 0.35,
+      "brightness": { "default": 0.75, "roofline": 0.75, "architectural_uplighting": 0.6, "pathway": 0.45, "entrance_lantern": 0.5 },
+      "looks": {
+        "calm": { "type": "color_wash" },
+        "lift": { "type": "bars", "params": { "bands": 4 } }
+      },
+      "applications": ["House pride", "Marches"]
+    },
+    {
+      "id": "house-slytherin",
+      "name": "Slytherin",
+      "category": "houses",
+      "mood": ["Cunning", "cool", "regal"],
+      "description": "Deep green and silver house banners.",
+      "choreography": "Green and silver washes with banner-like bands on pixel lights.",
+      "palette": ["slytherin-deep-green", "slytherin-green", "slytherin-silver", "slytherin-light-silver"],
+      "motion": 0.35,
+      "brightness": { "default": 0.75, "roofline": 0.75, "architectural_uplighting": 0.6, "pathway": 0.45, "entrance_lantern": 0.5 },
+      "looks": {
+        "calm": { "type": "color_wash" },
+        "lift": { "type": "bars", "params": { "bands": 4 } }
+      },
+      "applications": ["House pride", "Dark, stately themes"]
+    },
+    {
+      "id": "house-ravenclaw",
+      "name": "Ravenclaw",
+      "category": "houses",
+      "mood": ["Wise", "calm", "scholarly"],
+      "description": "Book-inspired sapphire and bronze house banners.",
+      "choreography": "Sapphire and bronze washes with banner-like bands on pixel lights.",
+      "palette": ["ravenclaw-deep-sapphire", "ravenclaw-sapphire", "ravenclaw-bronze", "ravenclaw-light-bronze"],
+      "motion": 0.35,
+      "brightness": { "default": 0.75, "roofline": 0.75, "architectural_uplighting": 0.6, "pathway": 0.45, "entrance_lantern": 0.5 },
+      "looks": {
+        "calm": { "type": "color_wash" },
+        "lift": { "type": "bars", "params": { "bands": 4 } }
+      },
+      "applications": ["House pride", "Thoughtful, flowing themes"]
+    },
+    {
+      "id": "house-hufflepuff",
+      "name": "Hufflepuff",
+      "category": "houses",
+      "mood": ["Loyal", "friendly", "earthy"],
+      "description": "Yellow and black house banners; the charcoal shows as dark, unlit gaps rather than coloured light.",
+      "choreography": "Golden washes and banner bands; charcoal appears as intentionally unlit portions on pixel lights and is never used as a single-colour fill.",
+      "palette": ["hufflepuff-charcoal", "hufflepuff-ochre", "hufflepuff-yellow", "hufflepuff-light-yellow"],
+      "unlit": ["hufflepuff-charcoal"],
+      "motion": 0.3,
+      "brightness": { "default": 0.6, "roofline": 0.6, "architectural_uplighting": 0.5, "pathway": 0.4, "entrance_lantern": 0.45 },
+      "looks": {
+        "calm": { "type": "color_wash" },
+        "lift": { "type": "bars", "params": { "bands": 4 } }
+      },
+      "applications": ["House pride", "Gentle, friendly themes"]
+    }
+  ],
+  "songs": [
+    { "title": "Hedwig's Theme", "scene": "hedwigs-flight" },
+    { "title": "The Arrival of Baby Harry", "scene": "hedwigs-flight" },
+    { "title": "Diagon Alley and the Gringotts Vault", "scene": "spellbound" },
+    { "title": "Entry into the Great Hall and the Banquet", "scene": "great-hall" },
+    { "title": "Christmas at Hogwarts", "scene": "great-hall" },
+    { "title": "Harry in Winter", "scene": "winter-at-hogwarts" },
+    { "title": "A Window to the Past", "scene": "winter-at-hogwarts" },
+    { "title": "Buckbeak's Flight", "scene": "hedwigs-flight" },
+    { "title": "Lily's Theme", "scene": "winter-at-hogwarts" },
+    { "title": "Dumbledore's Army", "scene": "spellbound" },
+    { "title": "Potter Waltz", "scene": "yule-ball" },
+    { "title": "Neville's Waltz", "scene": "yule-ball" },
+    { "title": "The Christmas Waltz", "scene": "yule-ball" },
+    { "title": "Dance of the Sugar Plum Fairy", "scene": "spellbound" },
+    { "title": "Waltz of the Snowflakes", "scene": "winter-at-hogwarts" },
+    { "title": "Fawkes the Phoenix", "scene": "gryffindor-christmas" },
+    { "title": "Somewhere in My Memory", "scene": "great-hall" },
+    { "title": "Carol of the Bells", "scene": "spellbound" },
+    { "title": "O Holy Night", "scene": "christmas-eve-candlelight" },
+    { "title": "Leaving Hogwarts", "scene": "christmas-eve-candlelight" }
+  ]
+}

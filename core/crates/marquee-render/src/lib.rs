@@ -10,6 +10,7 @@ pub mod export;
 pub mod mapper;
 pub mod renderer;
 pub mod safety;
+pub mod scene;
 
 pub use degrade::{compile_device, DegradeOptions, DeviceProgram, Keyframe, SceneCue};
 pub use mapper::{ChannelMap, DeviceMapper};

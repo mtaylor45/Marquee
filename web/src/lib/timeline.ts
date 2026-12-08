@@ -3,6 +3,8 @@ export type Effect = {
   id: string; type: string; target: string; start_ms: number; end_ms: number;
   params: Record<string, any>; palette: { colors: { r: number; g: number; b: number }[] };
   locked?: boolean; generated_by?: string | null;
+  /** Which built-in scene last set this effect (provenance only). */
+  scene?: { theme: string; scene: string; name: string; version: number } | null;
 };
 
 /** Snap `t` to the nearest mark within `tolerance` ms. */

@@ -2,20 +2,21 @@
   import '../app.css';
   import { onMount } from 'svelte';
   import { page } from '$app/state';
-  import { api, fmtTime } from '$lib/api';
-  import { live } from '$lib/live.svelte';
-  import LightString from '$lib/LightString.svelte';
+  import { api, fmtTime } from '#lib/api';
+  import { live } from '#lib/live.svelte';
+  import LightString from '#lib/LightString.svelte';
 
   let { children } = $props();
   let devices = $state<any[]>([]);
 
+  // Everyday work first (play, make sequences, schedule), then one-time setup.
   const nav = [
     ['/', 'Show'],
     ['/sequences', 'Sequences'],
+    ['/schedule', 'Schedule'],
     ['/devices', 'Devices'],
     ['/yard', 'Yard'],
     ['/calibrate', 'Calibrate'],
-    ['/schedule', 'Schedule'],
     ['/settings', 'Settings'],
   ];
 

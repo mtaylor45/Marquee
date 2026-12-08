@@ -130,3 +130,24 @@ class LibraryTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class QueueTest(unittest.TestCase):
+    def test_process_queue_reports_status_and_heartbeat(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            q = root / "analysis" / "queue"
+            q.mkdir(parents=True)
+            (q / "1-missing.json").write_text(json.dumps({"audio": "nope.wav", "sequence": "Missing song"}))
+            (q / "2-broken.json").write_text("{not json")
+            cli.process_queue(root)
+            st = json.loads((q / "1-missing.status").read_text())
+            self.assertEqual(st["state"], "error")
+            self.assertEqual(st["sequence"], "Missing song")
+            self.assertIn("finished_at", st)
+            self.assertFalse((q / "1-missing.json").exists())
+            # A file that can't be read is skipped, not fatal.
+            self.assertTrue((q / "2-broken.json").exists())
+            hb = json.loads((q / "worker.alive").read_text())
+            self.assertIsNone(hb["job"])
+            self.assertGreater(hb["at"], 0)

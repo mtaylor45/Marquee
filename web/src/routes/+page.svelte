@@ -1,20 +1,41 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { api, fmtTime } from '$lib/api';
-  import { live } from '$lib/live.svelte';
+  import { api, fmtTime } from '#lib/api';
+  import { live } from '#lib/live.svelte';
+  import { nextStep, setupSteps, type Step } from '#lib/setup';
 
   let sequences = $state<string[]>([]);
   let music = $state<any>(null);
   let error = $state('');
   let player = $state('');
   let players = $state<any>({ configured: false, players: [] });
+  let steps = $state<Step[]>([]);
+  let hideOptional = $state(false);
+  const next = $derived(nextStep(steps));
+  const required = $derived(steps.filter((s) => !s.optional));
+  const showSetup = $derived(!!next && (!next.optional || !hideOptional));
 
   onMount(async () => {
-    sequences = await api('/api/sequences').catch((e) => { error = e.message; return []; });
-    music = await api('/api/music/now').catch(() => null);
-    players = await api('/api/music/players').catch(() => ({ configured: false, players: [] }));
+    try { hideOptional = localStorage.getItem('marquee-hide-setup') === '1'; } catch { /* private mode */ }
+    const none = <T,>(v: T) => () => v;
+    let devices: any[], schedules: any[], playlists: any[], settings: any;
+    [sequences, music, players, devices, schedules, playlists, settings] = await Promise.all([
+      api('/api/sequences').catch((e) => { error = e.message; return []; }),
+      api('/api/music/now').catch(none(null)),
+      api('/api/music/players').catch(none({ configured: false, players: [] })),
+      api('/api/devices').catch(none([])),
+      api('/api/schedules').catch(none([])),
+      api('/api/playlists').catch(none([])),
+      api('/api/settings').catch(none(null)),
+    ]);
     player = players.default ?? '';
+    steps = setupSteps({ devices, sequences, schedules, playlists, settings, music: players });
   });
+
+  function hideSetup() {
+    hideOptional = true;
+    try { localStorage.setItem('marquee-hide-setup', '1'); } catch { /* private mode */ }
+  }
   const playerName = (id: string | null) => players.players.find((p: any) => p.player_id === id)?.name ?? id;
 
   async function play(name: string) {
@@ -44,19 +65,30 @@
 
 {#if error}<p role="alert" class="err">{error}</p>{/if}
 
+{#if showSetup && next}
+  <section class="setup" aria-labelledby="setup-h">
+    <div class="setup-head">
+      <h2 id="setup-h">{next.optional ? 'Your show is ready. A few extras:' : 'Set up your show'}</h2>
+      <span class="muted">{required.filter((s) => s.done).length} of {required.length} steps done</span>
+    </div>
+    <ol class="steps">
+      {#each steps as st}
+        <li class:done={st.done} class:current={st.id === next.id}>
+          <span class="mark" aria-hidden="true">{st.done ? '✓' : ''}</span>
+          <span class="txt">
+            <strong>{st.title}</strong>{#if st.optional}<span class="muted"> (optional)</span>{/if}{#if st.done}<span class="sr-only"> (done)</span>{/if}
+            {#if st.id === next.id}<span class="detail muted">{st.detail}</span>{/if}
+          </span>
+          {#if st.id === next.id}<a class="cta" href={st.href}>{st.action}</a>{:else if !st.done}<a class="later" href={st.href}>{st.action}</a>{/if}
+        </li>
+      {/each}
+    </ol>
+    {#if next.optional}<button class="small" onclick={hideSetup}>Hide these</button>{/if}
+  </section>
+{/if}
+
 <section>
-  <h2>Sequences</h2>
-  {#if sequences.length === 0}
-    <p class="muted">No sequences yet. Generate one from a song, import an xLights .xsq, or run <code>marquee demo</code>.</p>
-  {/if}
-  <ul class="list">
-    {#each sequences as s}
-      <li>
-        <a href="/sequences/{encodeURIComponent(s)}">{s}</a>
-        <button class="primary" onclick={() => play(s)}>Play</button>
-      </li>
-    {/each}
-  </ul>
+  <h2>Play now</h2>
   {#if players.configured}
     <label class="player">Play music on
       <select bind:value={player}>
@@ -70,8 +102,19 @@
       <p class="muted">Measure this speaker's delay on the Calibrate page so the lights land on the beat.</p>
     {/if}
   {:else}
-    <p class="muted">To play music with the lights, connect Music Assistant in <a href="/settings">Settings</a>.</p>
+    <p class="muted">Lights only. To play music with the lights, connect Music Assistant in <a href="/settings">Settings</a>.</p>
   {/if}
+  {#if sequences.length === 0}
+    <p class="muted">No sequences yet. <a href="/sequences">Generate one from a song</a>, import an xLights .xsq, or run <code>marquee demo</code>.</p>
+  {/if}
+  <ul class="list">
+    {#each sequences as s}
+      <li>
+        <a href="/sequences/{encodeURIComponent(s)}">{s}</a>
+        <button class="primary" onclick={() => play(s)} aria-label="Play {s}">Play</button>
+      </li>
+    {/each}
+  </ul>
 </section>
 
 {#if music?.configured && music.status?.error}
@@ -86,6 +129,22 @@
   .list { list-style: none; padding: 0; margin: 0; }
   .list li { display: flex; justify-content: space-between; align-items: center; padding: .5rem 0; border-bottom: 1px solid var(--line); }
   .list a { color: var(--ink); font-size: 1.1rem; }
-  .player { display: grid; gap: .3rem; margin-top: 1rem; color: var(--muted); max-width: 420px; }
+  .player { display: grid; gap: .3rem; margin-bottom: 1rem; color: var(--muted); max-width: 420px; }
+  .setup { background: var(--panel); border-radius: var(--r-lg); padding: 1.25rem; border-left: 4px solid var(--bulb); }
+  .setup-head { display: flex; justify-content: space-between; align-items: baseline; gap: 1rem; flex-wrap: wrap; }
+  .setup h2 { margin: 0 0 .5rem; }
+  .steps { list-style: none; padding: 0; margin: 0 0 .5rem; display: grid; gap: .4rem; }
+  .steps li { display: grid; grid-template-columns: 1.6rem 1fr auto; gap: .6rem; align-items: center; padding: .35rem 0; }
+  .mark { width: 1.4rem; height: 1.4rem; border-radius: 50%; border: 2px solid var(--line); display: grid; place-items: center; font-size: .8rem; font-weight: 700; }
+  .done .mark { background: var(--live); border-color: var(--live); color: #062019; }
+  .current .mark { border-color: var(--bulb); }
+  .done strong { color: var(--muted); font-weight: 400; }
+  .txt { display: grid; }
+  .detail { font-size: .9rem; }
+  .cta { background: var(--bulb); color: #241a00; font-weight: 700; padding: .5rem .9rem; border-radius: var(--r-sm); text-decoration: none; white-space: nowrap; }
+  .later { color: var(--muted); font-size: .85rem; white-space: nowrap; }
+  .small { min-height: 30px; padding: .2rem .55rem; font-size: .8rem; }
+  .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  @media (max-width: 560px) { .steps li { grid-template-columns: 1.6rem 1fr; } .cta, .later { grid-column: 2; justify-self: start; } }
   .err { color: var(--danger); }
 </style>
