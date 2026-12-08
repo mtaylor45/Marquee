@@ -9,13 +9,14 @@
   let { children } = $props();
   let devices = $state<any[]>([]);
 
+  // Everyday work first (play, make sequences, schedule), then one-time setup.
   const nav = [
     ['/', 'Show'],
     ['/sequences', 'Sequences'],
+    ['/schedule', 'Schedule'],
     ['/devices', 'Devices'],
     ['/yard', 'Yard'],
     ['/calibrate', 'Calibrate'],
-    ['/schedule', 'Schedule'],
     ['/settings', 'Settings'],
   ];
 

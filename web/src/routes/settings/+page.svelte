@@ -5,11 +5,28 @@
   let s = $state<any>(null);
   let ma = $state({ url: '', token: '', player_id: '' });
   let msg = $state('');
+  let locMsg = $state('');
+  let players = $state<any[]>([]);
 
   onMount(async () => {
+    players = (await api('/api/music/players').catch(() => ({ players: [] }))).players ?? [];
     s = await api('/api/settings');
     if (s.music_assistant) ma = { url: s.music_assistant.url, token: s.music_assistant.token, player_id: s.music_assistant.player_id ?? '' };
   });
+
+  function useMyLocation() {
+    if (!navigator.geolocation) { locMsg = "This browser can't share its location; type it in instead."; return; }
+    locMsg = 'Asking the browser for your location…';
+    navigator.geolocation.getCurrentPosition(
+      (p) => {
+        s.latitude = Math.round(p.coords.latitude * 10000) / 10000;
+        s.longitude = Math.round(p.coords.longitude * 10000) / 10000;
+        locMsg = 'Filled in from this device. Save to keep it.';
+      },
+      (e) => { locMsg = `Couldn't get the location (${e.message || 'permission denied'}). Type it in instead; a map app shows it.`; },
+      { timeout: 10000 },
+    );
+  }
 
   async function save(ev: SubmitEvent) {
     ev.preventDefault();
@@ -29,7 +46,18 @@
       <p class="muted">Marquee hands each song to Music Assistant, which plays it on the speaker you choose; the lights follow the speaker.</p>
       <label>Address <input bind:value={ma.url} placeholder="ws://music-assistant.local:8095/ws" /></label>
       <label>Long-lived token <input type="password" bind:value={ma.token} autocomplete="off" placeholder="From Music Assistant settings → Security" /></label>
-      <label>Speaker for scheduled shows <input bind:value={ma.player_id} placeholder="Music Assistant player id (optional)" /></label>
+      {#if players.length}
+        <label>Speaker for scheduled shows
+          <select bind:value={ma.player_id}>
+            <option value="">None (lights only)</option>
+            {#each players as p}<option value={p.player_id}>{p.name ?? p.player_id}</option>{/each}
+            {#if ma.player_id && !players.some((p) => p.player_id === ma.player_id)}<option value={ma.player_id}>{ma.player_id} (not found)</option>{/if}
+          </select>
+        </label>
+      {:else}
+        <label>Speaker for scheduled shows <input bind:value={ma.player_id} placeholder="Music Assistant player id (optional)" /></label>
+        {#if ma.url}<p class="muted">Save and restart to list your speakers here.</p>{/if}
+      {/if}
       <label>Address speakers use to reach Marquee
         <input bind:value={s.public_url} placeholder="Leave empty to detect, e.g. http://192.168.1.10:8070" />
       </label>
@@ -43,6 +71,7 @@
         <label>Flashing limit (per second) <input type="number" min="0.5" max="8" step="0.5" bind:value={s.strobe_cap_hz} /></label>
         <label>Master brightness <input type="range" min="0" max="1" step="0.05" bind:value={s.master_brightness} /></label>
       </div>
+      <div class="loc"><button type="button" onclick={useMyLocation}>Use this device's location</button>{#if locMsg}<span class="muted" aria-live="polite">{locMsg}</span>{/if}</div>
       <p class="muted">Sunset times come from the location. Flashing is never faster than 8 per second, whatever is set here.</p>
     </section>
     <button class="primary">Save settings</button>
@@ -56,4 +85,5 @@
   label { display: grid; gap: .3rem; color: var(--muted); }
   .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: .75rem; }
   button { justify-self: start; }
+  .loc { display: flex; gap: .75rem; align-items: center; flex-wrap: wrap; }
 </style>

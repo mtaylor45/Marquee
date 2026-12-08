@@ -614,3 +614,118 @@ async fn mcp_scene_tools() {
     let v = js(&call(&app, "POST", "/mcp", Some(tool(4, "apply_scene", json!({"sequence": "demo", "scene": "christmas-at-hogwarts:great-hall", "mode": "palette", "scope": {"kind": "effect", "effect": locked.id}})))).await.1);
     assert_eq!(v["result"]["isError"], true);
 }
+
+#[tokio::test]
+async fn generation_jobs_are_listed_cancelled_and_cleared() {
+    let (app, p, _d) = setup(None);
+    std::fs::create_dir_all(p.root.join("audio")).unwrap();
+    std::fs::write(p.root.join("audio/song.wav"), b"RIFF").unwrap();
+    let q = p.root.join("analysis/queue");
+    // No worker yet.
+    let (st, b) = call(&app, "GET", "/api/analyze", None).await;
+    assert_eq!(st, StatusCode::OK);
+    let v = js(&b);
+    assert_eq!(v["worker"]["alive"], false);
+    assert_eq!(v["jobs"], json!([]));
+
+    let (_, b) = call(
+        &app,
+        "POST",
+        "/api/analyze",
+        Some(json!({"audio": "song.wav", "sequence": "First"})),
+    )
+    .await;
+    let first = js(&b)["job"].as_str().unwrap().to_string();
+    std::thread::sleep(std::time::Duration::from_millis(5));
+    let (_, b) = call(
+        &app,
+        "POST",
+        "/api/analyze",
+        Some(json!({"audio": "song.wav", "sequence": "Second"})),
+    )
+    .await;
+    let second = js(&b)["job"].as_str().unwrap().to_string();
+
+    // A live worker picks up the first one.
+    let now = chrono::Utc::now().timestamp_millis() as f64 / 1000.0;
+    std::fs::write(
+        q.join("worker.alive"),
+        json!({"at": now, "pid": 1, "job": first}).to_string(),
+    )
+    .unwrap();
+    std::fs::write(
+        q.join(format!("{first}.status")),
+        json!({"state": "running", "sequence": "First", "started_at": now}).to_string(),
+    )
+    .unwrap();
+    let v = js(&call(&app, "GET", "/api/analyze", None).await.1);
+    assert_eq!(v["worker"]["alive"], true);
+    let jobs = v["jobs"].as_array().unwrap();
+    assert_eq!(jobs.len(), 2);
+    assert_eq!(jobs[0]["sequence"], "Second", "newest first");
+    assert_eq!(jobs[0]["state"], "queued");
+    assert_eq!(jobs[1]["state"], "running");
+
+    // Running jobs can't be removed; queued ones can be cancelled.
+    let (st, _) = call(&app, "DELETE", &format!("/api/analyze/{first}"), None).await;
+    assert_eq!(st, StatusCode::CONFLICT);
+    let (st, _) = call(&app, "DELETE", &format!("/api/analyze/{second}"), None).await;
+    assert_eq!(st, StatusCode::OK);
+    assert!(!q.join(format!("{second}.json")).exists());
+
+    // Finished: the worker removed the spec; the result can be cleared.
+    std::fs::remove_file(q.join(format!("{first}.json"))).unwrap();
+    std::fs::write(
+        q.join(format!("{first}.status")),
+        json!({"state": "error", "error": "boom", "sequence": "First", "finished_at": now})
+            .to_string(),
+    )
+    .unwrap();
+    let v = js(&call(&app, "GET", "/api/analyze", None).await.1);
+    assert_eq!(v["jobs"][0]["state"], "error");
+    assert_eq!(v["jobs"][0]["error"], "boom");
+    let (st, _) = call(&app, "DELETE", &format!("/api/analyze/{first}"), None).await;
+    assert_eq!(st, StatusCode::OK);
+    let v = js(&call(&app, "GET", "/api/analyze", None).await.1);
+    assert_eq!(v["jobs"], json!([]));
+    let (st, _) = call(&app, "DELETE", "/api/analyze/nope", None).await;
+    assert_eq!(st, StatusCode::NOT_FOUND);
+
+    // A stale heartbeat means the worker stopped.
+    std::fs::write(
+        q.join("worker.alive"),
+        json!({"at": now - 120.0}).to_string(),
+    )
+    .unwrap();
+    assert_eq!(
+        js(&call(&app, "GET", "/api/analyze", None).await.1)["worker"]["alive"],
+        false
+    );
+}
+
+#[tokio::test]
+async fn unsaved_sequences_can_be_previewed() {
+    let (app, _, _d) = setup(None);
+    let mut seq = js(&call(&app, "GET", "/api/sequences/demo", None).await.1);
+    for l in seq["layers"].as_array_mut().unwrap() {
+        l["effects"] = json!([]);
+    }
+    let (st, b) = call(&app, "POST", "/api/preview", Some(seq)).await;
+    assert_eq!(st, StatusCode::OK);
+    let v = js(&b);
+    let roof = v["lanes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|l| l["device"] == "roof")
+        .unwrap();
+    // No effects: every frame is dark.
+    for ev in roof["events"].as_array().unwrap() {
+        for c in ev[1].as_array().unwrap() {
+            assert_eq!(c, "#000000");
+        }
+    }
+    // Nothing was saved.
+    let saved = js(&call(&app, "GET", "/api/sequences/demo", None).await.1);
+    assert!(!saved["layers"][0]["effects"].as_array().unwrap().is_empty());
+}

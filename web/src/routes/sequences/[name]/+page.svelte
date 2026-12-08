@@ -1,6 +1,8 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
+  import { onDestroy, onMount } from 'svelte';
   import { page } from '$app/state';
+  import { beforeNavigate } from '$app/navigation';
+  import { History } from '#lib/history';
   import { api, fmtTime, hex, rgb } from '#lib/api';
   import { live } from '#lib/live.svelte';
   import { applyDrag, cssGradient, nextId, type Effect } from '#lib/timeline';
@@ -20,6 +22,16 @@
   let status = $state('');
   let playhead = $state(0);
   let choosingSong = $state(false);
+
+  // Undo/redo and the live preview both follow the sequence as it changes.
+  const history = new History();
+  let savedJson = $state('');
+  let canUndo = $state(false);
+  let canRedo = $state(false);
+  let previewing = $state(false);
+  let lastPreviewed = '';
+  let previewSeq = 0;
+  let settle: ReturnType<typeof setTimeout> | undefined;
 
   // Scene library. Applying asks the server to expand the scene into
   // ordinary effects on a copy of the unsaved sequence; nothing reaches
@@ -69,6 +81,9 @@
       api('/api/layout'),
       api('/api/effects').then((r) => r.effects),
     ]);
+    savedJson = JSON.stringify(seq);
+    lastPreviewed = savedJson;
+    history.reset(savedJson);
     rangeEnd = Math.min(seq.duration_ms, 10000);
     roles = Object.fromEntries(Object.entries(layout.roles ?? {}).flatMap(([r, ids]) => (ids as string[]).map((id) => [id, r])));
     loadPreview();
@@ -78,14 +93,67 @@
     lanes = (await api(`/api/sequences/${encodeURIComponent(name)}/preview`).catch(() => ({ lanes: [] }))).lanes;
   }
 
+  // Preview the working copy (unsaved), so the lanes always match the timeline.
+  async function previewUnsaved(snap: string) {
+    if (snap === lastPreviewed) return;
+    const n = ++previewSeq;
+    previewing = true;
+    try {
+      const r = await api('/api/preview', { method: 'POST', body: snap, headers: { 'content-type': 'application/json' } });
+      if (n === previewSeq) { lanes = r.lanes; lastPreviewed = snap; }
+    } catch { /* an invalid intermediate edit: keep the last good preview */ }
+    finally { if (n === previewSeq) previewing = false; }
+  }
+
+  $effect(() => {
+    if (!seq || !savedJson) return;
+    const snap = JSON.stringify(seq);
+    dirty = snap !== savedJson;
+    clearTimeout(settle);
+    settle = setTimeout(() => {
+      history.push(snap);
+      canUndo = history.canUndo;
+      canRedo = history.canRedo;
+      previewUnsaved(snap);
+    }, 400);
+  });
+
+  function restore(state: string | null) {
+    if (state === null) return;
+    const id = sel?.id;
+    seq = JSON.parse(state);
+    selected = null;
+    if (id) seq.layers.forEach((l: any, li: number) => l.effects.forEach((e: any, ei: number) => { if (e.id === id) selected = { layer: li, idx: ei }; }));
+    canUndo = history.canUndo;
+    canRedo = history.canRedo;
+  }
+  const undo = () => { clearTimeout(settle); history.push(JSON.stringify(seq)); restore(history.undo()); };
+  const redo = () => restore(history.redo());
+
+  function onKey(ev: KeyboardEvent) {
+    const t = ev.target as HTMLElement;
+    if (t.closest('input, textarea, select, [contenteditable]')) return; // keep native text undo
+    if (!(ev.ctrlKey || ev.metaKey)) return;
+    const k = ev.key.toLowerCase();
+    if (k === 'z' && !ev.shiftKey) { undo(); ev.preventDefault(); }
+    else if ((k === 'z' && ev.shiftKey) || k === 'y') { redo(); ev.preventDefault(); }
+    else if (k === 's') { if (dirty) save(); ev.preventDefault(); }
+  }
+  const onUnload = (ev: BeforeUnloadEvent) => { if (dirty) { ev.preventDefault(); ev.returnValue = ''; } };
+  onMount(() => { addEventListener('keydown', onKey); addEventListener('beforeunload', onUnload); });
+  onDestroy(() => { removeEventListener('keydown', onKey); removeEventListener('beforeunload', onUnload); clearTimeout(settle); });
+  beforeNavigate((nav) => {
+    if (dirty && nav.type !== 'leave' && !confirm('This sequence has unsaved changes. Leave without saving?')) nav.cancel();
+  });
+
   async function save() {
     status = 'Saving…';
     try {
       await api(`/api/sequences/${encodeURIComponent(name)}`, { method: 'PUT', json: seq });
       seq = await api(`/api/sequences/${encodeURIComponent(name)}`);
+      savedJson = JSON.stringify(seq);
       dirty = false;
       status = 'Saved. Edited effects are now locked, so regeneration keeps them.';
-      loadPreview();
     } catch (e) { status = `Save failed: ${(e as Error).message}`; }
   }
 
@@ -180,7 +248,7 @@
         seq = r.sequence;
         dirty = true;
         reselect(id);
-        status = `${chosen.scene.name} ${mode === 'full' ? 'applied to' : 'colours applied to'} ${id}. Save to keep it; the light preview below updates when you save.`;
+        status = `${chosen.scene.name} ${mode === 'full' ? 'applied to' : 'colours applied to'} ${id}. Save to keep it.`;
       } else {
         pending = { sequence: r.sequence, summary: r.summary, mode, where: scopeWhere };
       }
@@ -196,7 +264,7 @@
     seq = pending.sequence;
     selected = null;
     dirty = true;
-    status = `${chosen.scene.name} ${pending.mode === 'full' ? 'applied to' : 'colours applied to'} ${pending.where}. Save to keep it; the light preview below updates when you save.`;
+    status = `${chosen.scene.name} ${pending.mode === 'full' ? 'applied to' : 'colours applied to'} ${pending.where}. Save to keep it.`;
     pending = null;
   }
 
@@ -246,7 +314,9 @@
     <h1>{seq.name}</h1>
     <div class="actions">
       <label class="zoom">Zoom <input type="range" min="10" max="200" bind:value={pxPerSec} /></label>
-      <button onclick={playFromHere}>Play from {fmtTime(playhead)}</button>
+      <button onclick={undo} disabled={!canUndo} aria-keyshortcuts="Control+Z" title="Undo (Ctrl+Z)">Undo</button>
+      <button onclick={redo} disabled={!canRedo} aria-keyshortcuts="Control+Shift+Z" title="Redo (Ctrl+Shift+Z)">Redo</button>
+      <button onclick={playFromHere} title={dirty ? 'Plays the saved version; save first to hear your changes' : ''}>Play {dirty ? 'saved version ' : ''}from {fmtTime(playhead)}</button>
       <button onclick={() => (scenePanel ? (scenePanel = false) : openScenes(sel ? 'effect' : 'sequence'))} aria-expanded={scenePanel} aria-controls="scene-library">Scene library</button>
       <button class="primary" onclick={save} disabled={!dirty}>Save changes</button>
     </div>
@@ -276,7 +346,7 @@
         </div>
       {/each}
       <div class="rowname"><button class="small" onclick={addLayer}>Add layer</button></div>
-      <div class="rowname section">What each light will do</div>
+      <div class="rowname section">What each light will do{previewing ? '…' : ''}</div>
       {#each lanes as lane}<div class="rowname lane"><span class="tier {lane.tier}">{lane.tier}</span> {lane.name}</div>{/each}
     </div>
 

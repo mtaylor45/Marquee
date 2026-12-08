@@ -7,6 +7,10 @@
   `docker compose`, not as a Swarm service, if it needs USB DMX.
 * `marquee-worker` — any node, bridge network, shares the project volume
   (NFS from the QNAP works). `WORKER_EXTRAS=full` for Demucs/Whisper.
+  The worker writes a heartbeat (`analysis/queue/worker.alive`) every few
+  seconds; the Sequences page shows the generation queue and warns when the
+  heartbeat stops. Jobs are listed at `GET /api/analyze` and can be cancelled
+  or cleared with `DELETE /api/analyze/:job`.
 * TLS via Nginx (`deploy/nginx.conf.example`): the PWA service worker and
   the camera wizard require HTTPS; WebSocket upgrade must be enabled.
 * Set `MARQUEE_TOKEN`; Home Assistant and MCP clients use it as a bearer token.

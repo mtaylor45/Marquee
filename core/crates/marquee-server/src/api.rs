@@ -1,6 +1,6 @@
 //! REST + WebSocket + MCP routes.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -60,6 +60,7 @@ pub fn router(state: AppState) -> Router {
         .route("/api/sequences", get(list_sequences))
         .route("/api/sequences/:name", get(get_sequence).put(put_sequence))
         .route("/api/sequences/:name/preview", get(preview))
+        .route("/api/preview", post(preview_unsaved))
         .route("/api/sequences/:name/export/fseq", get(export_fseq))
         .route("/api/sequences/:name/export/xsq", get(export_xsq))
         .route("/api/import/xsq/:name", post(import_xsq))
@@ -77,8 +78,8 @@ pub fn router(state: AppState) -> Router {
         .route("/api/calibrate/audio/start", post(calibrate_audio_start))
         .route("/api/calibrate/audio/result", post(calibrate_audio_result))
         .route("/api/audio", get(audio_search))
-        .route("/api/analyze", post(analyze))
-        .route("/api/analyze/:job", get(analyze_status))
+        .route("/api/analyze", post(analyze).get(list_jobs))
+        .route("/api/analyze/:job", get(analyze_status).delete(remove_job))
         .route("/api/catalog", get(catalog))
         .route("/api/themes", get(list_themes))
         .route("/api/themes/recommend", get(recommend_scene))
@@ -310,21 +311,33 @@ fn degrade_opts(st: &Settings) -> DegradeOptions {
 async fn preview(State(s): State<AppState>, Path(n): Path<String>) -> R<Json<Value>> {
     let p = s.project.clone();
     let v = tokio::task::spawn_blocking(move || -> anyhow::Result<Value> {
-        let seq = p.sequence(&n)?;
-        let devices = p.devices()?;
-        let show = render_show(&p.layout()?, &devices, &seq, &degrade_opts(&p.settings()?));
-        let lanes: Vec<Value> = devices
-            .iter()
-            .map(|d| {
-                let prog = &show.programs[&d.id];
-                let ev: Vec<Value> = prog.events().iter().take(5000).map(|(t, c)| json!([t, c.iter().map(|x| x.to_hex()).collect::<Vec<_>>()])).collect();
-                json!({"device": d.id, "name": d.name, "tier": d.tier, "kind": match prog { marquee_render::DeviceProgram::Frames{..} => "frames", marquee_render::DeviceProgram::Keyframes{..} => "keyframes", marquee_render::DeviceProgram::Cues{..} => "cues" }, "events": ev})
-            })
-            .collect();
-        Ok(json!({"frame_ms": show.frame_ms, "frames": show.frame_count, "lanes": lanes}))
+        lanes_json(&p, &p.sequence(&n)?)
     })
     .await??;
     Ok(Json(v))
+}
+
+/// Preview an unsaved sequence (the editor's working copy). Nothing is
+/// saved and nothing is sent to lights.
+async fn preview_unsaved(State(s): State<AppState>, Json(seq): Json<Sequence>) -> R<Json<Value>> {
+    let p = s.project.clone();
+    let v = tokio::task::spawn_blocking(move || lanes_json(&p, &seq)).await??;
+    Ok(Json(v))
+}
+
+/// What each device will do, after the degradation compiler.
+fn lanes_json(p: &crate::project::Project, seq: &Sequence) -> anyhow::Result<Value> {
+    let devices = p.devices()?;
+    let show = render_show(&p.layout()?, &devices, seq, &degrade_opts(&p.settings()?));
+    let lanes: Vec<Value> = devices
+        .iter()
+        .map(|d| {
+            let prog = &show.programs[&d.id];
+            let ev: Vec<Value> = prog.events().iter().take(5000).map(|(t, c)| json!([t, c.iter().map(|x| x.to_hex()).collect::<Vec<_>>()])).collect();
+            json!({"device": d.id, "name": d.name, "tier": d.tier, "kind": match prog { marquee_render::DeviceProgram::Frames{..} => "frames", marquee_render::DeviceProgram::Keyframes{..} => "keyframes", marquee_render::DeviceProgram::Cues{..} => "cues" }, "events": ev})
+        })
+        .collect();
+    Ok(json!({"frame_ms": show.frame_ms, "frames": show.frame_count, "lanes": lanes}))
 }
 
 #[derive(Deserialize)]
@@ -902,6 +915,124 @@ async fn analyze_status(State(s): State<AppState>, Path(job): Path<String>) -> R
     match std::fs::read_to_string(q.join(format!("{job}.status"))) {
         Ok(t) => Ok(Json(serde_json::from_str(&t)?)),
         Err(_) => Err(ApiError(StatusCode::NOT_FOUND, "unknown job".into())),
+    }
+}
+
+/// A worker heartbeat older than this means the worker is not running.
+const WORKER_STALE_S: f64 = 20.0;
+/// Finished jobs older than this drop out of the list.
+const JOB_KEEP_S: f64 = 24.0 * 3600.0;
+
+/// Generation jobs (newest first) and whether the worker is running.
+async fn list_jobs(State(s): State<AppState>) -> R<Json<Value>> {
+    let q = s.project.root.join("analysis").join("queue");
+    Ok(Json(jobs_json(&q, now_s())))
+}
+
+fn now_s() -> f64 {
+    chrono::Utc::now().timestamp_millis() as f64 / 1000.0
+}
+
+/// Shared by `GET /api/analyze` and its tests.
+pub(crate) fn jobs_json(q: &std::path::Path, now: f64) -> Value {
+    let read = |p: &std::path::Path| -> Option<Value> {
+        serde_json::from_str(&std::fs::read_to_string(p).ok()?).ok()
+    };
+    let mut ids = BTreeSet::new();
+    if let Ok(rd) = std::fs::read_dir(q) {
+        for e in rd.flatten() {
+            let p = e.path();
+            if matches!(
+                p.extension().and_then(|x| x.to_str()),
+                Some("json" | "status")
+            ) {
+                if let Some(stem) = p.file_stem().and_then(|x| x.to_str()) {
+                    ids.insert(stem.to_string());
+                }
+            }
+        }
+    }
+    let heartbeat = read(&q.join("worker.alive"));
+    let last_seen = heartbeat.as_ref().and_then(|h| h["at"].as_f64());
+    let mut jobs = vec![];
+    for id in ids.iter().rev() {
+        let spec = read(&q.join(format!("{id}.json")));
+        let status = read(&q.join(format!("{id}.status")));
+        let created = id
+            .split('-')
+            .next()
+            .and_then(|t| t.parse::<f64>().ok())
+            .map(|ms| ms / 1000.0);
+        let state = match (&spec, &status) {
+            (_, Some(st)) => st["state"].as_str().unwrap_or("unknown").to_string(),
+            (Some(_), None) => "queued".into(),
+            (None, None) => continue,
+        };
+        let finished = status.as_ref().and_then(|st| st["finished_at"].as_f64());
+        if matches!(state.as_str(), "done" | "error")
+            && now - finished.or(created).unwrap_or(now) > JOB_KEEP_S
+        {
+            continue;
+        }
+        let sequence = spec
+            .as_ref()
+            .and_then(|j| j["sequence"].as_str().map(String::from))
+            .or_else(|| {
+                status
+                    .as_ref()
+                    .and_then(|st| st["sequence"].as_str().map(String::from))
+            })
+            .unwrap_or_else(|| {
+                id.split_once('-')
+                    .map(|x| x.1)
+                    .unwrap_or(id)
+                    .replace('_', " ")
+            });
+        jobs.push(json!({
+            "job": id,
+            "sequence": sequence,
+            "state": state,
+            "error": status.as_ref().and_then(|st| st.get("error")).cloned(),
+            "created_at": created,
+            "started_at": status.as_ref().and_then(|st| st.get("started_at")).cloned(),
+            "finished_at": finished,
+        }));
+        if jobs.len() >= 50 {
+            break;
+        }
+    }
+    let running = jobs.iter().any(|j| j["state"] == "running");
+    let alive = last_seen.is_some_and(|t| now - t < WORKER_STALE_S) || running;
+    json!({
+        "worker": {"alive": alive, "last_seen": last_seen, "job": heartbeat.as_ref().and_then(|h| h.get("job")).cloned()},
+        "jobs": jobs,
+    })
+}
+
+/// Cancel a queued job, or clear a finished one from the list. A running
+/// job cannot be stopped here.
+async fn remove_job(State(s): State<AppState>, Path(job): Path<String>) -> R<Json<Value>> {
+    if !crate::project::valid_name(&job) {
+        return Err(ApiError(StatusCode::BAD_REQUEST, "invalid job".into()));
+    }
+    let q = s.project.root.join("analysis").join("queue");
+    let spec = q.join(format!("{job}.json"));
+    let status = q.join(format!("{job}.status"));
+    let state = std::fs::read_to_string(&status)
+        .ok()
+        .and_then(|t| serde_json::from_str::<Value>(&t).ok())
+        .and_then(|v| v["state"].as_str().map(String::from));
+    match (spec.exists(), state.as_deref()) {
+        (_, Some("running")) => Err(ApiError(
+            StatusCode::CONFLICT,
+            "this job is running and will finish on its own".into(),
+        )),
+        (false, None) => Err(ApiError(StatusCode::NOT_FOUND, "unknown job".into())),
+        _ => {
+            let _ = std::fs::remove_file(&spec);
+            let _ = std::fs::remove_file(&status);
+            Ok(Json(json!({"removed": job})))
+        }
     }
 }
 

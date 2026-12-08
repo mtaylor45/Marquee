@@ -83,7 +83,7 @@ example.
 | `web/` | SvelteKit PWA editor |
 | `ha-integration/` | HACS custom integration |
 | `deploy/` | Dockerfiles, compose, Swarm stack, Nginx, udev |
-| `docs/` | Architecture, devices, latency, file formats, deployment, roadmap |
+| `docs/` | Architecture, devices, latency, file formats, deployment, roadmap, scenes, UX review |
 
 ## Quick start (no hardware)
 

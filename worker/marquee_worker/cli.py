@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 import time
 from pathlib import Path
@@ -51,26 +52,48 @@ def generate(project: Path, audio: Path, name: str, *, strobe: bool = False, pal
     return seq
 
 
+def heartbeat(q: Path, job: str | None = None) -> None:
+    """Tell the server the worker is alive (and what it is working on)."""
+    try:
+        (q / "worker.alive").write_text(json.dumps({"at": time.time(), "pid": os.getpid(), "job": job}))
+    except OSError:
+        pass
+
+
 def watch(project: Path, interval: float = 2.0) -> None:
     q = project / "analysis" / "queue"
     q.mkdir(parents=True, exist_ok=True)
     print(f"watching {q}", file=sys.stderr)
     while True:
-        for job in sorted(q.glob("*.json")):
-            spec = json.loads(job.read_text())
-            status = job.with_suffix(".status")
-            try:
-                status.write_text(json.dumps({"state": "running"}))
-                audio = Path(spec["audio"])
-                if not audio.is_absolute():
-                    audio = project / "audio" / audio
-                generate(project, audio, spec["sequence"], strobe=bool(spec.get("strobe_allowed")), palette=spec.get("palette"),
-                         style=spec.get("style"), scene=spec.get("scene"))
-                status.write_text(json.dumps({"state": "done"}))
-            except BaseException as e:  # noqa: BLE001 - report every failure
-                status.write_text(json.dumps({"state": "error", "error": str(e)}))
-            job.unlink()
+        process_queue(project)
         time.sleep(interval)
+
+
+def process_queue(project: Path) -> None:
+    """One pass over the queue: run every waiting job, oldest first."""
+    q = project / "analysis" / "queue"
+    q.mkdir(parents=True, exist_ok=True)
+    heartbeat(q)
+    for job in sorted(q.glob("*.json")):
+        try:
+            spec = json.loads(job.read_text())
+        except (OSError, ValueError):
+            continue  # cancelled (removed) or still being written
+        status = job.with_suffix(".status")
+        info = {"sequence": spec.get("sequence"), "started_at": time.time()}
+        try:
+            heartbeat(q, job.stem)
+            status.write_text(json.dumps({"state": "running"} | info))
+            audio = Path(spec["audio"])
+            if not audio.is_absolute():
+                audio = project / "audio" / audio
+            generate(project, audio, spec["sequence"], strobe=bool(spec.get("strobe_allowed")), palette=spec.get("palette"),
+                     style=spec.get("style"), scene=spec.get("scene"))
+            status.write_text(json.dumps({"state": "done", "finished_at": time.time()} | info))
+        except BaseException as e:  # noqa: BLE001 - report every failure
+            status.write_text(json.dumps({"state": "error", "error": str(e), "finished_at": time.time()} | info))
+        job.unlink(missing_ok=True)
+        heartbeat(q)
 
 
 def main(argv: list[str] | None = None) -> None:
