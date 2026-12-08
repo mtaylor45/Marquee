@@ -95,6 +95,9 @@ enum SetupCmd {
     Discover { ecosystem: String },
     /// Fill `address: "discover"` placeholders from what the ecosystem finds.
     Resolve { ecosystem: String },
+    /// Set a device's address by hand, e.g. when discovery can't cross VLANs:
+    /// `setup address roof 192.168.10.59`.
+    Address { device: String, address: String },
 }
 
 #[tokio::main]
@@ -315,7 +318,14 @@ async fn main() -> anyhow::Result<()> {
                     println!("connected: {}", serde_json::Value::Object(stored));
                 }
                 SetupCmd::Discover { ecosystem } => {
-                    for c in marquee_server::ecosystems::discover(&project, &plugins, &ecosystem)? {
+                    let found =
+                        marquee_server::ecosystems::discover(&project, &plugins, &ecosystem)?;
+                    if found.is_empty() {
+                        println!("Nothing answered. Check the devices are powered and (for Govee) have LAN Control on.");
+                        println!("Discovery only reaches devices on this host's own network; for lights on other VLANs,");
+                        println!("set addresses with `marquee setup address <device> <ip>`.");
+                    }
+                    for c in found {
                         println!(
                             "{:<28} {:<22} {:<16} {}{}",
                             c.name,
@@ -329,10 +339,28 @@ async fn main() -> anyhow::Result<()> {
                 SetupCmd::Resolve { ecosystem } => {
                     let found =
                         marquee_server::ecosystems::discover(&project, &plugins, &ecosystem)?;
-                    for (id, addr) in marquee_server::setup::resolve(&project, &ecosystem, &found)?
-                    {
+                    let assigned = marquee_server::setup::resolve(&project, &ecosystem, &found)?;
+                    if assigned.is_empty() {
+                        println!(
+                            "No addresses assigned ({} device(s) answered).",
+                            found.len()
+                        );
+                    }
+                    for (id, addr) in assigned {
                         println!("{id} → {addr}");
                     }
+                }
+                SetupCmd::Address { device, address } => {
+                    let mut devices = project.devices()?;
+                    let d = devices
+                        .iter_mut()
+                        .find(|d| d.id == device)
+                        .with_context(|| {
+                            format!("no device {device}; ids are listed on the Devices page")
+                        })?;
+                    d.address = address.clone();
+                    project.save_devices(&devices)?;
+                    println!("{device} → {address}");
                 }
             }
         }

@@ -350,3 +350,41 @@ async fn lumitunes_connection_is_injected_not_stored() {
     let c = v["candidates"].as_array().unwrap();
     assert_eq!(c.len(), 8);
 }
+
+#[tokio::test]
+async fn audio_search_finds_songs_in_subfolders() {
+    let (app, p, _d) = setup(None);
+    let dir = p.root.join("audio/Bing Crosby/White Christmas (1947)");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("01 White Christmas.flac"), b"x").unwrap();
+    std::fs::write(dir.join("folder.jpg"), b"x").unwrap();
+    std::fs::write(p.root.join("audio/Carol of the Bells.mp3"), b"x").unwrap();
+
+    let v = js(&call(
+        &app,
+        "GET",
+        "/api/audio?q=white%20crosby&refresh=true",
+        None,
+    )
+    .await
+    .1);
+    assert_eq!(v["total"], 1);
+    assert_eq!(
+        v["songs"][0]["path"],
+        "Bing Crosby/White Christmas (1947)/01 White Christmas.flac"
+    );
+    assert_eq!(v["songs"][0]["suggested_name"], "White Christmas");
+    assert_eq!(v["library_size"], 2, "non-audio files are skipped");
+
+    // Analysis jobs accept library paths, but not ones escaping the folder.
+    let ok = json!({"audio": "Bing Crosby/White Christmas (1947)/01 White Christmas.flac", "sequence": "White Christmas"});
+    assert_eq!(
+        call(&app, "POST", "/api/analyze", Some(ok)).await.0,
+        StatusCode::OK
+    );
+    let bad = json!({"audio": "../settings.json", "sequence": "x"});
+    assert_eq!(
+        call(&app, "POST", "/api/analyze", Some(bad)).await.0,
+        StatusCode::NOT_FOUND
+    );
+}

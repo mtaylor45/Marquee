@@ -6,7 +6,7 @@ the timeline, and Music Assistant (MA) only plays the song:
 1. **Render first.** The sequence is compiled for every light before any
    sound plays.
 2. **Hand MA a link.** Marquee serves the sequence's song
-   (`<project>/audio/<file>`) at a one-off link,
+   (`<project>/audio/<path>`) at a one-off link,
    `/media/<random key>/<file>`, and asks MA to play it on the chosen player
    (`player_queues/play_media`). Speakers can't send the API token, so the
    key is the protection: it is 128 random bits, works only for that file,
@@ -37,8 +37,9 @@ clock, as before.
    the IP it uses to reach MA), set **Address speakers use to reach
    Marquee**.
 3. **Calibrate → Speaker delay** for each speaker you'll use.
-4. Give each sequence a song (`audio` in the sequence; files go in the
-   project's `audio/` folder).
+4. Give each sequence a song: in the sequence editor, **Choose a song**
+   searches the music library (`<project>/audio/`, subfolders included;
+   see `docs/music-library.md`).
 5. Optional: a **speaker for scheduled shows** makes the scheduler start
    sequences that have songs in show mode on that speaker. Home Assistant's
    play actions use the same speaker.

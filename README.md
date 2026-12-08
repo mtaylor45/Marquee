@@ -42,6 +42,10 @@ hands the sequence's song to Music Assistant and keeps the lights locked to
 what that speaker is playing: it follows pause, seek and stop, and it
 corrects for each speaker's measured delay. See `docs/show-mode.md`.
 
+Songs come from `<project>/audio/`, which can be a read-only mount of your
+whole music library; the app searches it, so you never type file paths
+(`docs/music-library.md`).
+
 ## Adding lights
 
 Nothing about a specific product is built into Marquee. **Devices → Add a

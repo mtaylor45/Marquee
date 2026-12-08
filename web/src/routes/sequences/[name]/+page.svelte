@@ -4,6 +4,8 @@
   import { api, fmtTime, hex, rgb } from '$lib/api';
   import { live } from '$lib/live.svelte';
   import { applyDrag, cssGradient, nextId, type Effect } from '$lib/timeline';
+  import SongPicker from '$lib/SongPicker.svelte';
+  import { title as songTitle } from '$lib/songs';
 
   const name = decodeURIComponent(page.params.name ?? '');
   let seq = $state<any>(null);
@@ -15,6 +17,7 @@
   let dirty = $state(false);
   let status = $state('');
   let playhead = $state(0);
+  let choosingSong = $state(false);
 
   const targets = $derived([...layout.fixtures.map((f: any) => f.id), ...layout.groups.map((g: any) => g.id)]);
   const beats = $derived<number[]>(seq?.timing_tracks.find((t: any) => t.kind === 'beats')?.marks.map((m: any) => m.start_ms) ?? []);
@@ -137,6 +140,18 @@
       <button class="primary" onclick={save} disabled={!dirty}>Save changes</button>
     </div>
   </div>
+  <div class="song-row">
+    <span class="muted">Song:</span>
+    <strong>{seq.audio ? songTitle(seq.audio) : 'None (lights only)'}</strong>
+    {#if seq.audio}<span class="muted path">{seq.audio}</span>{/if}
+    <button class="small" onclick={() => (choosingSong = !choosingSong)}>{choosingSong ? 'Close' : seq.audio ? 'Change song' : 'Choose a song'}</button>
+    {#if seq.audio}<button class="small" onclick={() => { seq.audio = null; dirty = true; }}>Remove song</button>{/if}
+  </div>
+  {#if choosingSong}
+    <div class="song-picker">
+      <SongPicker selected={seq.audio ?? ''} onpick={(s) => { seq.audio = s.path; dirty = true; choosingSong = false; status = 'Song changed. Save to keep it; the timing tracks still come from the old song until you regenerate.'; }} />
+    </div>
+  {/if}
   {#if status}<p class="muted" aria-live="polite">{status}</p>{/if}
 
   <div class="editor">
@@ -231,6 +246,9 @@
 {/if}
 
 <style>
+  .song-row { display: flex; gap: .5rem; align-items: center; flex-wrap: wrap; margin-bottom: .75rem; }
+  .song-row .path { font-size: .8rem; overflow-wrap: anywhere; }
+  .song-picker { background: var(--panel); border-radius: var(--r-lg); padding: 1rem; margin-bottom: 1rem; max-width: 720px; }
   .head { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 1rem; }
   .actions { display: flex; gap: .5rem; align-items: center; flex-wrap: wrap; }
   .zoom { display: flex; gap: .4rem; align-items: center; color: var(--muted); }
