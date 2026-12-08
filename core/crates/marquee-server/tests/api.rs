@@ -729,3 +729,291 @@ async fn unsaved_sequences_can_be_previewed() {
     let saved = js(&call(&app, "GET", "/api/sequences/demo", None).await.1);
     assert!(!saved["layers"][0]["effects"].as_array().unwrap().is_empty());
 }
+
+#[tokio::test]
+async fn sequences_can_be_created_renamed_duplicated_and_deleted() {
+    let (app, p, _d) = setup(None);
+    // Create a blank one.
+    let (st, _) = call(
+        &app,
+        "POST",
+        "/api/sequences",
+        Some(json!({"name": "Blank", "duration_ms": 30000})),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK);
+    let seq = js(&call(&app, "GET", "/api/sequences/Blank", None).await.1);
+    assert_eq!(seq["duration_ms"], 30000);
+    assert_eq!(seq["layers"].as_array().unwrap().len(), 1);
+    let (st, _) = call(
+        &app,
+        "POST",
+        "/api/sequences",
+        Some(json!({"name": "Blank"})),
+    )
+    .await;
+    assert_eq!(st, StatusCode::CONFLICT);
+    let (st, _) = call(
+        &app,
+        "POST",
+        "/api/sequences",
+        Some(json!({"name": "../x"})),
+    )
+    .await;
+    assert_eq!(st, StatusCode::BAD_REQUEST);
+
+    // Duplicate, then rename the demo: the playlist that uses it follows.
+    let (st, _) = call(
+        &app,
+        "POST",
+        "/api/sequences/demo/duplicate",
+        Some(json!({"to": "Demo copy"})),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK);
+    assert_eq!(
+        js(&call(&app, "GET", "/api/sequences/Demo%20copy", None)
+            .await
+            .1)["name"],
+        "Demo copy"
+    );
+    let (st, _) = call(
+        &app,
+        "POST",
+        "/api/sequences/demo/duplicate",
+        Some(json!({"to": "Blank"})),
+    )
+    .await;
+    assert_eq!(st, StatusCode::CONFLICT);
+    let uses = |name: &str| -> bool {
+        p.playlists().unwrap().iter().any(|pl| {
+            pl.items.iter().any(
+                |i| matches!(i, marquee_model::PlaylistItem::Sequence { name: n } if n == name),
+            )
+        })
+    };
+    assert!(uses("demo"));
+    let (st, b) = call(
+        &app,
+        "POST",
+        "/api/sequences/demo/rename",
+        Some(json!({"to": "Front yard"})),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK);
+    assert!(!js(&b)["playlists_updated"].as_array().unwrap().is_empty());
+    assert!(uses("Front yard") && !uses("demo"));
+    let (st, _) = call(&app, "GET", "/api/sequences/demo", None).await;
+    assert_ne!(st, StatusCode::OK);
+
+    // Delete: the playlist entry goes too.
+    let (st, b) = call(&app, "DELETE", "/api/sequences/Front%20yard", None).await;
+    assert_eq!(st, StatusCode::OK);
+    assert!(!js(&b)["removed_from_playlists"]
+        .as_array()
+        .unwrap()
+        .is_empty());
+    assert!(!uses("Front yard"));
+    let names = js(&call(&app, "GET", "/api/sequences", None).await.1);
+    assert_eq!(names, json!(["Blank", "Demo copy"]));
+    let (st, _) = call(&app, "DELETE", "/api/sequences/Front%20yard", None).await;
+    assert_eq!(st, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn a_playing_sequence_cannot_be_deleted() {
+    let (app, _, _d) = setup(None);
+    call(&app, "POST", "/api/play", Some(json!({"sequence": "demo"}))).await;
+    tokio::time::sleep(std::time::Duration::from_millis(400)).await;
+    let (st, _) = call(&app, "DELETE", "/api/sequences/demo", None).await;
+    assert_eq!(st, StatusCode::CONFLICT);
+    call(&app, "POST", "/api/stop", None).await;
+}
+
+fn scene_input(name: &str) -> Value {
+    json!({
+        "name": name,
+        "mood": ["calm", " "],
+        "description": "",
+        "colors": [{"name": "Midnight", "hex": "#101040"}, {"name": "Frost", "hex": "#c0e0ff"}],
+        "motion": 0.3,
+        "brightness": {"default": 0.7, "pathway": 0.4},
+        "roles": {"pathway": ["#C0E0FF"]},
+        "looks": {"calm": {"type": "color_wash"}, "lift": {"type": "wave"}, "sparkle": {"type": "twinkle", "params": {"density": 0.1}, "colors": ["#c0e0ff"]}}
+    })
+}
+
+#[tokio::test]
+async fn user_scenes_can_be_created_edited_used_and_deleted() {
+    let (app, p, _d) = setup(None);
+    // Create: "My scenes" appears on first save.
+    let (st, b) = call(
+        &app,
+        "POST",
+        "/api/themes/my-scenes/scenes",
+        Some(scene_input("Frosty Night")),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK, "{}", String::from_utf8_lossy(&b));
+    assert_eq!(js(&b)["key"], "my-scenes:frosty-night");
+    let (_, b) = call(
+        &app,
+        "POST",
+        "/api/themes/my-scenes/scenes",
+        Some(scene_input("Frosty Night")),
+    )
+    .await;
+    assert_eq!(
+        js(&b)["key"],
+        "my-scenes:frosty-night-2",
+        "names don't collide"
+    );
+    let t = js(&call(&app, "GET", "/api/themes/my-scenes", None).await.1);
+    assert_eq!(t["source"], "project");
+    let s = &t["scenes"][0];
+    assert_eq!(s["palette"][1]["hex"], "#C0E0FF");
+    assert_eq!(s["mood"], json!(["calm"]));
+    assert_eq!(
+        s["description"], "Frosty Night",
+        "description defaults to the name"
+    );
+    assert_eq!(s["roles"]["pathway"][0]["name"], "Frost");
+
+    // It can be applied like a built-in scene.
+    let seq = js(&call(&app, "GET", "/api/sequences/demo", None).await.1);
+    let (st, b) = call(&app, "POST", "/api/themes/apply", Some(json!({"sequence": seq, "scene": "my-scenes:frosty-night", "mode": "full", "scope": {"kind": "sequence"}}))).await;
+    assert_eq!(st, StatusCode::OK);
+    call(
+        &app,
+        "PUT",
+        "/api/sequences/demo",
+        Some(js(&b)["sequence"].clone()),
+    )
+    .await;
+    let (_, b) = call(
+        &app,
+        "GET",
+        "/api/themes/my-scenes/scenes/frosty-night/usage",
+        None,
+    )
+    .await;
+    assert_eq!(js(&b)["sequences"], json!(["demo"]));
+
+    // Update: new colours, old ones pruned.
+    let mut edited = scene_input("Frosty Night");
+    edited["colors"] = json!([{"name": "Ice", "hex": "#E0F8FF"}]);
+    edited["roles"] = json!({});
+    edited["looks"]["sparkle"] = Value::Null;
+    let (st, b) = call(
+        &app,
+        "PUT",
+        "/api/themes/my-scenes/scenes/frosty-night",
+        Some(edited),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK, "{}", String::from_utf8_lossy(&b));
+    let t = js(&call(&app, "GET", "/api/themes/my-scenes", None).await.1);
+    assert_eq!(t["scenes"][0]["palette"].as_array().unwrap().len(), 1);
+    let file: Value = serde_json::from_str(
+        &std::fs::read_to_string(p.root.join("catalog/themes/my-scenes.json")).unwrap(),
+    )
+    .unwrap();
+    assert!(file["colors"].get("ice").is_some());
+    assert!(file.get("source").is_none());
+
+    // Invalid input is refused with a reason; nothing is written.
+    let mut bad = scene_input("Strobe");
+    bad["looks"]["lift"] = json!({"type": "strobe"});
+    let (st, b) = call(&app, "POST", "/api/themes/my-scenes/scenes", Some(bad)).await;
+    assert_eq!(st, StatusCode::BAD_REQUEST);
+    assert!(String::from_utf8_lossy(&b).contains("flash"));
+    let mut bad = scene_input("Bad hex");
+    bad["colors"] = json!([{"name": "x", "hex": "red"}]);
+    let (st, _) = call(&app, "POST", "/api/themes/my-scenes/scenes", Some(bad)).await;
+    assert_eq!(st, StatusCode::BAD_REQUEST);
+
+    // Built-in scenes are read-only.
+    let (st, _) = call(
+        &app,
+        "PUT",
+        "/api/themes/christmas-at-hogwarts/scenes/great-hall",
+        Some(scene_input("x")),
+    )
+    .await;
+    assert_eq!(st, StatusCode::FORBIDDEN);
+    let (st, _) = call(
+        &app,
+        "DELETE",
+        "/api/themes/christmas-at-hogwarts/scenes/great-hall",
+        None,
+    )
+    .await;
+    assert_eq!(st, StatusCode::FORBIDDEN);
+    let (st, _) = call(&app, "DELETE", "/api/themes/christmas-at-hogwarts", None).await;
+    assert_eq!(st, StatusCode::FORBIDDEN);
+
+    // Delete one scene, then the last one removes the collection.
+    let (st, b) = call(
+        &app,
+        "DELETE",
+        "/api/themes/my-scenes/scenes/frosty-night",
+        None,
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK);
+    assert_eq!(js(&b)["collection_removed"], false);
+    let (_, b) = call(
+        &app,
+        "DELETE",
+        "/api/themes/my-scenes/scenes/frosty-night-2",
+        None,
+    )
+    .await;
+    assert_eq!(js(&b)["collection_removed"], true);
+    let (st, _) = call(&app, "GET", "/api/themes/my-scenes", None).await;
+    assert_eq!(st, StatusCode::NOT_FOUND);
+    // Sequences that used it still load and play.
+    let (st, _) = call(&app, "GET", "/api/sequences/demo/preview", None).await;
+    assert_eq!(st, StatusCode::OK);
+}
+
+#[tokio::test]
+async fn calibration_can_be_reset() {
+    let (app, p, _d) = setup(None);
+    let (st, _) = call(
+        &app,
+        "POST",
+        "/api/calibrate/result",
+        Some(json!({"device": "roof", "samples_ms": [100.0, 110.0, 120.0]})),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK);
+    assert!(p
+        .devices()
+        .unwrap()
+        .iter()
+        .find(|d| d.id == "roof")
+        .unwrap()
+        .timing
+        .measured_at
+        .is_some());
+    let (st, _) = call(&app, "DELETE", "/api/calibrate/devices/roof", None).await;
+    assert_eq!(st, StatusCode::OK);
+    let d = p
+        .devices()
+        .unwrap()
+        .into_iter()
+        .find(|d| d.id == "roof")
+        .unwrap();
+    assert!(d.timing.measured_at.is_none());
+    assert!(d.timing.transport_latency_ms < 100.0);
+
+    let mut st = p.settings().unwrap();
+    st.audio_latency_ms.insert("kitchen".into(), 250.0);
+    p.save_settings(&st).unwrap();
+    let (code, _) = call(&app, "DELETE", "/api/calibrate/speakers/kitchen", None).await;
+    assert_eq!(code, StatusCode::OK);
+    assert!(p.settings().unwrap().audio_latency_ms.is_empty());
+    let (code, _) = call(&app, "DELETE", "/api/calibrate/speakers/kitchen", None).await;
+    assert_eq!(code, StatusCode::NOT_FOUND);
+}

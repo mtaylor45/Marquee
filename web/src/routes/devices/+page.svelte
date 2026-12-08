@@ -20,6 +20,18 @@
     try { await api(`/api/devices/${encodeURIComponent(id)}`, { method: 'PATCH', json: body }); await load(); }
     catch (e) { msg = `${id}: ${(e as Error).message}`; }
   }
+  let editing = $state<string | null>(null);
+  let draft = $state({ name: '', address: '' });
+  function startEdit(d: any) { editing = d.id; draft = { name: d.name, address: d.address === 'discover' ? '' : d.address ?? '' }; }
+  async function saveEdit(ev: SubmitEvent, d: any) {
+    ev.preventDefault();
+    const body: Record<string, string> = {};
+    if (draft.name.trim() && draft.name.trim() !== d.name) body.name = draft.name.trim();
+    if (d.address !== 'discover' && draft.address.trim() && draft.address.trim() !== d.address) body.address = draft.address.trim();
+    if (Object.keys(body).length) { await patch(d.id, body); msg = `Saved ${body.name ?? d.name}.`; }
+    editing = null;
+  }
+
   async function remove(d: any) {
     if (!confirm(`Remove ${d.name}? Its place in the layout goes too; effects that targeted it stop doing anything.`)) return;
     await api(`/api/devices/${encodeURIComponent(d.id)}`, { method: 'DELETE' });
@@ -54,7 +66,17 @@
     {#each devices as d (d.id)}
       {@const m = modelOf(d)}
       <tr class:off={!d.enabled}>
-        <td><strong>{d.name}</strong><br /><span class="muted">{d.address === 'discover' ? 'Not found yet' : d.address || d.config?.channel || ''}</span></td>
+        <td>
+          {#if editing === d.id}
+            <form class="edit" onsubmit={(ev) => saveEdit(ev, d)}>
+              <input bind:value={draft.name} aria-label="Name for {d.name}" required />
+              {#if d.address !== 'discover' && d.address}<input bind:value={draft.address} aria-label="Address for {d.name}" placeholder="Address" />{/if}
+              <span><button class="small primary">Save</button> <button type="button" class="small" onclick={() => (editing = null)}>Cancel</button></span>
+            </form>
+          {:else}
+            <strong>{d.name}</strong><br /><span class="muted">{d.address === 'discover' ? 'Not found yet' : d.address || d.config?.channel || ''}</span>
+          {/if}
+        </td>
         <td>{d.model ?? m?.name ?? d.driver}</td>
         <td>
           {#if m && m.modes.length > 1}
@@ -68,6 +90,7 @@
         <td>{d.timing.measured_at ? new Date(d.timing.measured_at * 1000).toLocaleDateString() : 'Estimate'}</td>
         <td class="row-actions">
           <button onclick={() => test(d.id)} disabled={d.address === 'discover'}>Test</button>
+          <button onclick={() => startEdit(d)} aria-label="Edit {d.name}">Edit</button>
           <button onclick={() => patch(d.id, { enabled: !d.enabled })}>{d.enabled ? 'Disable' : 'Enable'}</button>
           <button onclick={() => remove(d)}>Remove</button>
         </td>
@@ -79,6 +102,7 @@
 {#if devices.length === 0}<p>No devices yet. <a href="/devices/add">Add your first light</a>.</p>{/if}
 
 <style>
+  .edit { display: grid; gap: .3rem; min-width: 12rem; }
   .head { display: flex; justify-content: space-between; align-items: center; gap: 1rem; flex-wrap: wrap; }
   .add { background: var(--bulb); color: #241a00; font-weight: 700; padding: .6rem 1rem; border-radius: var(--r-sm); text-decoration: none; }
   .notice { background: var(--panel); border-left: 3px solid var(--bulb); padding: .75rem 1rem; display: flex; gap: 1rem; align-items: center; flex-wrap: wrap; }

@@ -253,6 +253,87 @@ impl Project {
         )
     }
 
+    fn sequence_path(&self, name: &str) -> Result<PathBuf> {
+        if !valid_name(name) {
+            bail!("sequence names may use letters, numbers, spaces, - and _");
+        }
+        Ok(self.root.join("sequences").join(format!("{name}.mqseq")))
+    }
+
+    /// Point playlist items at `to` (or drop them when `to` is `None`).
+    /// Returns the names of the playlists that changed.
+    fn repoint_playlists(&self, from: &str, to: Option<&str>) -> Result<Vec<String>> {
+        let mut pls = self.playlists()?;
+        let mut changed = vec![];
+        for pl in pls.iter_mut() {
+            let before = pl.items.clone();
+            match to {
+                Some(t) => {
+                    for it in pl.items.iter_mut() {
+                        if let marquee_model::PlaylistItem::Sequence { name } = it {
+                            if name == from {
+                                *name = t.to_string();
+                            }
+                        }
+                    }
+                }
+                None => pl
+                    .items
+                    .retain(|it| !matches!(it, marquee_model::PlaylistItem::Sequence { name } if name == from)),
+            }
+            if pl.items != before {
+                changed.push(pl.name.clone());
+            }
+        }
+        if !changed.is_empty() {
+            self.save_playlists(&pls)?;
+        }
+        Ok(changed)
+    }
+
+    /// Delete a sequence, its rendered output, and its playlist entries.
+    /// Returns the playlists it was removed from.
+    pub fn delete_sequence(&self, name: &str) -> Result<Vec<String>> {
+        let path = self.sequence_path(name)?;
+        if !path.exists() {
+            bail!("sequence {name} not found");
+        }
+        std::fs::remove_file(&path)?;
+        let _ = std::fs::remove_dir_all(self.root.join("render").join(name));
+        self.repoint_playlists(name, None)
+    }
+
+    /// Rename a sequence; playlists follow. Returns the playlists updated.
+    pub fn rename_sequence(&self, from: &str, to: &str) -> Result<Vec<String>> {
+        let src = self.sequence_path(from)?;
+        let dst = self.sequence_path(to)?;
+        if from == to {
+            return Ok(vec![]);
+        }
+        if dst.exists() {
+            bail!("a sequence called {to} already exists");
+        }
+        let mut seq = self.sequence(from)?;
+        seq.name = to.to_string();
+        self.save_sequence(to, &seq)?;
+        std::fs::remove_file(&src)?;
+        let old = self.root.join("render").join(from);
+        if old.exists() {
+            let _ = std::fs::rename(&old, self.root.join("render").join(to));
+        }
+        self.repoint_playlists(from, Some(to))
+    }
+
+    /// Copy a sequence under a new name.
+    pub fn duplicate_sequence(&self, from: &str, to: &str) -> Result<()> {
+        if self.sequence_path(to)?.exists() {
+            bail!("a sequence called {to} already exists");
+        }
+        let mut seq = self.sequence(from)?;
+        seq.name = to.to_string();
+        self.save_sequence(to, &seq)
+    }
+
     pub fn render_dir(&self, seq: &str) -> Result<PathBuf> {
         let p = self.root.join("render").join(seq);
         std::fs::create_dir_all(&p)?;

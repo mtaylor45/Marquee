@@ -59,6 +59,7 @@ pub fn theme_json(t: &ThemeCollection) -> Value {
         "description": t.description,
         "source": t.source,
         "categories": t.categories,
+        "colors": t.colors,
         "scenes": scenes,
         "songs": t.songs,
     })

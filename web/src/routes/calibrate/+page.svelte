@@ -22,6 +22,28 @@
   let spkMsg = $state('');
   let spkRunning = $state(false);
 
+  // Saved measurements, with a way to go back to the estimate.
+  const measured = $derived(devices.filter((d) => d.timing?.measured_at));
+  const measuredSpeakers = $derived(players.players.filter((p: any) => p.latency_ms != null));
+  let savedMsg = $state('');
+  async function resetDevice(d: any) {
+    if (!confirm(`Forget the measured delay for “${d.name}” and go back to the estimate for its type?`)) return;
+    try {
+      const r = await api(`/api/calibrate/devices/${encodeURIComponent(d.id)}`, { method: 'DELETE' });
+      savedMsg = `${d.name} is back to the estimate of ${Math.round(r.latency_ms)} ms.`;
+      devices = await api('/api/devices');
+    } catch (e) { savedMsg = `Couldn't reset it: ${(e as Error).message}`; }
+  }
+  async function resetSpeaker(p: any) {
+    const label = p.name ?? p.player_id;
+    if (!confirm(`Forget the measured delay for the speaker “${label}”?`)) return;
+    try {
+      await api(`/api/calibrate/speakers/${encodeURIComponent(p.player_id)}`, { method: 'DELETE' });
+      savedMsg = `Forgot the delay for ${label}. Shows start its lights with no added delay until you measure again.`;
+      players = await api('/api/music/players');
+    } catch (e) { savedMsg = `Couldn't forget it: ${(e as Error).message}`; }
+  }
+
   async function measureSpeaker() {
     if (!live.offset) { spkMsg = 'Still syncing the clock with the server; try again in a moment.'; live.syncClock(); return; }
     spkRunning = true;
@@ -170,7 +192,33 @@
   {/if}
 </section>
 
+<section class="saved" aria-labelledby="saved-h">
+  <h2 id="saved-h">Saved measurements</h2>
+  {#if measured.length || measuredSpeakers.length}
+    <ul>
+      {#each measured as d (d.id)}
+        <li>
+          <span><strong>{d.name}</strong> <span class="muted">light, {Math.round(d.timing.transport_latency_ms + d.timing.device_response_ms)} ms, measured {new Date(d.timing.measured_at * 1000).toLocaleDateString()}</span></span>
+          <button class="small" onclick={() => resetDevice(d)} aria-label="Reset {d.name} to the estimate">Reset to estimate</button>
+        </li>
+      {/each}
+      {#each measuredSpeakers as p (p.player_id)}
+        <li>
+          <span><strong>{p.name ?? p.player_id}</strong> <span class="muted">speaker, {Math.round(p.latency_ms)} ms</span></span>
+          <button class="small" onclick={() => resetSpeaker(p)} aria-label="Forget the delay for {p.name ?? p.player_id}">Forget</button>
+        </li>
+      {/each}
+    </ul>
+  {:else}
+    <p class="muted">Nothing measured yet. Lights use an estimate for their type until you measure them.</p>
+  {/if}
+  {#if savedMsg}<p aria-live="polite">{savedMsg}</p>{/if}
+</section>
+
 <style>
+  .saved { margin-top: 2.5rem; }
+  .saved ul { list-style: none; padding: 0; display: grid; gap: .4rem; }
+  .saved li { display: flex; justify-content: space-between; align-items: center; gap: .6rem; background: var(--panel); border-radius: var(--r-sm); padding: .5rem .8rem; }
   .speaker { margin-top: 2.5rem; }
   .speaker label { display: grid; gap: .3rem; }
   .setup { display: flex; gap: 1.5rem; align-items: end; flex-wrap: wrap; }

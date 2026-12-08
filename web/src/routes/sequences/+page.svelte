@@ -69,6 +69,61 @@
     refreshJobs();
   }
 
+  // Manage sequences: rename in place, duplicate, delete, start from scratch.
+  let renaming = $state<string | null>(null);
+  let newName = $state('');
+  let blank = $state({ name: '', seconds: 60 });
+  const refresh = async () => { sequences = await api('/api/sequences').catch(() => sequences); };
+  const enc = encodeURIComponent;
+
+  // One "More" menu open at a time; picking an item closes it.
+  function onMenuToggle(e: Event) {
+    const d = e.currentTarget as HTMLDetailsElement;
+    if (d.open) document.querySelectorAll('details.more[open]').forEach((o) => { if (o !== d) (o as HTMLDetailsElement).open = false; });
+  }
+  function closeMenu(e: MouseEvent) { (e.currentTarget as HTMLElement).closest('details')!.open = false; }
+
+  function startRename(n: string) { renaming = n; newName = n; }
+  async function rename(ev: SubmitEvent) {
+    ev.preventDefault();
+    const from = renaming!;
+    const to = newName.trim();
+    if (!to || to === from) { renaming = null; return; }
+    try {
+      const r = await api(`/api/sequences/${enc(from)}/rename`, { method: 'POST', json: { to } });
+      msg = `Renamed “${from}” to “${to}”.${r.playlists_updated.length ? ` Updated ${r.playlists_updated.join(', ')}.` : ''}`;
+      renaming = null;
+      await refresh();
+    } catch (e) { msg = `Couldn't rename it: ${(e as Error).message}`; }
+  }
+  async function duplicate(n: string) {
+    let to = `${n} copy`;
+    for (let i = 2; sequences.includes(to); i++) to = `${n} copy ${i}`;
+    try {
+      await api(`/api/sequences/${enc(n)}/duplicate`, { method: 'POST', json: { to } });
+      msg = `Made a copy called “${to}”.`;
+      await refresh();
+      startRename(to);
+    } catch (e) { msg = `Couldn't duplicate it: ${(e as Error).message}`; }
+  }
+  async function remove(n: string) {
+    if (!confirm(`Delete the sequence “${n}”? Its effects and any edits are gone for good, and it is taken out of playlists.`)) return;
+    try {
+      const r = await api(`/api/sequences/${enc(n)}`, { method: 'DELETE' });
+      msg = `Deleted “${n}”.${r.removed_from_playlists.length ? ` Removed from ${r.removed_from_playlists.join(', ')}.` : ''}`;
+      await refresh();
+    } catch (e) { msg = `Couldn't delete it: ${(e as Error).message}`; }
+  }
+  async function createBlank(ev: SubmitEvent) {
+    ev.preventDefault();
+    const name = blank.name.trim();
+    try {
+      await api('/api/sequences', { method: 'POST', json: { name, duration_ms: Math.round(blank.seconds * 1000) } });
+      location.href = `/sequences/${enc(name)}`;
+    } catch (e) { blankMsg = `Couldn't create it: ${(e as Error).message}`; }
+  }
+  let blankMsg = $state('');
+
   async function play(name: string) {
     try { await api('/api/play', { method: 'POST', json: { sequence: name, player } }); msg = `Playing ${name}.`; }
     catch (e) { msg = `Couldn't play ${name}: ${(e as Error).message}`; }
@@ -110,11 +165,28 @@
   <ul class="list">
     {#each sequences as s}
       <li>
-        <a href="/sequences/{encodeURIComponent(s)}">{s}</a>
-        <span class="row-actions">
-          <a class="btn small" href="/sequences/{encodeURIComponent(s)}" aria-label="Edit {s}">Edit</a>
-          <button class="small" onclick={() => play(s)} aria-label="Play {s}">Play</button>
-        </span>
+        {#if renaming === s}
+          <form class="rename" onsubmit={rename}>
+            <input bind:value={newName} aria-label="New name for {s}" required pattern="[A-Za-z0-9 _.\-]+" title="Letters, numbers, spaces, - and _" onkeydown={(e) => { if (e.key === 'Escape') renaming = null; }} />
+            <button class="small primary">Save</button>
+            <button type="button" class="small" onclick={() => (renaming = null)}>Cancel</button>
+          </form>
+        {:else}
+          <a href="/sequences/{encodeURIComponent(s)}">{s}</a>
+          <span class="row-actions">
+            <a class="btn small" href="/sequences/{encodeURIComponent(s)}" aria-label="Edit {s}">Edit</a>
+            <button class="small" onclick={() => play(s)} aria-label="Play {s}">Play</button>
+            <details class="more" ontoggle={onMenuToggle}>
+              <summary class="btn small" aria-label="More actions for {s}">More</summary>
+              <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+              <div class="menu" onclick={closeMenu}>
+                <button class="small" onclick={() => startRename(s)}>Rename</button>
+                <button class="small" onclick={() => duplicate(s)}>Duplicate</button>
+                <button class="small danger" onclick={() => remove(s)}>Delete</button>
+              </div>
+            </details>
+          </span>
+        {/if}
       </li>
     {/each}
   </ul>
@@ -174,6 +246,7 @@
       <legend>Colours</legend>
       <label class="check"><input type="radio" bind:group={colourMode} value="auto" /> Automatic (warm or cool, from the song's key)</label>
       <label class="check"><input type="radio" bind:group={colourMode} value="scene" /> A theme scene</label>
+      {#if colourMode === 'scene'}<a class="manage" href="/scenes">Create or edit scenes</a>{/if}
     </fieldset>
     {#if colourMode === 'scene'}
       <div class="scenes">
@@ -197,11 +270,21 @@
     {#if queueMsg}<p aria-live="polite">{queueMsg}</p>{/if}
   </form>
 
-  <div>
+  <div class="side">
+    <form class="blank" onsubmit={createBlank}>
+      <h2>Start from scratch</h2>
+      <p class="muted">An empty sequence with one layer, to build by hand in the editor.</p>
+      <label>Name <input bind:value={blank.name} required pattern="[A-Za-z0-9 _.\-]+" title="Letters, numbers, spaces, - and _" placeholder="Porch welcome" /></label>
+      <label>Length (seconds) <input type="number" min="1" max="3600" bind:value={blank.seconds} required /></label>
+      <button disabled={!blank.name.trim() || sequences.includes(blank.name.trim())}>Create and open</button>
+      {#if sequences.includes(blank.name.trim())}<p class="muted small-print">That name is taken.</p>{/if}
+      {#if blankMsg}<p aria-live="polite">{blankMsg}</p>{/if}
+    </form>
+    <div>
     <h2>Import from xLights</h2>
     <p class="muted">Effects, palettes, layers and timing tracks come across. Anything Marquee can't represent is listed after import.</p>
     <input type="file" accept=".xsq" onchange={importXsq} aria-label="Choose an .xsq file" />
-    {#if msg}<p aria-live="polite">{msg}</p>{/if}
+  </div>
   </div>
 </div>
 
@@ -209,7 +292,17 @@
   .list { list-style: none; padding: 0; margin: 0 0 1rem; display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); column-gap: 2rem; }
   .list li { display: flex; justify-content: space-between; align-items: center; gap: .5rem; padding: .35rem 0; border-bottom: 1px solid var(--line); }
   .list li > a { color: var(--ink); overflow-wrap: anywhere; }
-  .row-actions { display: flex; gap: .4rem; flex-shrink: 0; }
+  .row-actions { display: flex; gap: .4rem; flex-shrink: 0; align-items: center; }
+  .rename { display: flex; gap: .4rem; flex: 1; }
+  .rename input { flex: 1; min-width: 0; }
+  .more { position: relative; }
+  .more summary { list-style: none; cursor: pointer; padding: .2rem .55rem; min-height: 30px; }
+  .more summary::-webkit-details-marker { display: none; }
+  .menu { position: absolute; right: 0; top: calc(100% + 4px); z-index: 5; background: var(--raised); border: 1px solid var(--line); border-radius: var(--r-sm); padding: .4rem; display: grid; gap: .3rem; min-width: 8rem; }
+  .danger { color: var(--danger); border-color: var(--danger); }
+  .side { display: grid; gap: 2rem; align-content: start; }
+  .blank { display: grid; gap: .6rem; }
+  .manage { font-size: .9rem; }
   .btn { display: inline-flex; align-items: center; border: 1px solid var(--line); border-radius: var(--r-sm); color: var(--ink); text-decoration: none; background: var(--panel); }
   .queue { background: var(--panel); border-radius: var(--r-lg); padding: 1rem; margin: 1rem 0; }
   .queue h2 { margin-top: 0; }

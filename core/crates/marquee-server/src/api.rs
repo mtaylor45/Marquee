@@ -57,8 +57,13 @@ pub fn router(state: AppState) -> Router {
         .route("/api/layout", get(get_layout).put(put_layout))
         .route("/api/settings", get(get_settings).put(put_settings))
         .route("/api/effects", get(effects))
-        .route("/api/sequences", get(list_sequences))
-        .route("/api/sequences/:name", get(get_sequence).put(put_sequence))
+        .route("/api/sequences", get(list_sequences).post(create_sequence))
+        .route(
+            "/api/sequences/:name",
+            get(get_sequence).put(put_sequence).delete(delete_sequence),
+        )
+        .route("/api/sequences/:name/rename", post(rename_sequence))
+        .route("/api/sequences/:name/duplicate", post(duplicate_sequence))
         .route("/api/sequences/:name/preview", get(preview))
         .route("/api/preview", post(preview_unsaved))
         .route("/api/sequences/:name/export/fseq", get(export_fseq))
@@ -75,6 +80,14 @@ pub fn router(state: AppState) -> Router {
         .route("/api/calibrate/result", post(calibrate_result))
         .route("/api/music/now", get(music_now))
         .route("/api/music/players", get(music_players))
+        .route(
+            "/api/calibrate/devices/:id",
+            axum::routing::delete(reset_device_calibration),
+        )
+        .route(
+            "/api/calibrate/speakers/:player",
+            axum::routing::delete(reset_speaker_calibration),
+        )
         .route("/api/calibrate/audio/start", post(calibrate_audio_start))
         .route("/api/calibrate/audio/result", post(calibrate_audio_result))
         .route("/api/audio", get(audio_search))
@@ -84,7 +97,13 @@ pub fn router(state: AppState) -> Router {
         .route("/api/themes", get(list_themes))
         .route("/api/themes/recommend", get(recommend_scene))
         .route("/api/themes/apply", post(apply_scene))
-        .route("/api/themes/:id", get(get_theme))
+        .route("/api/themes/:id", get(get_theme).delete(delete_theme))
+        .route("/api/themes/:id/scenes", post(create_scene))
+        .route(
+            "/api/themes/:id/scenes/:scene",
+            axum::routing::put(update_scene).delete(delete_scene),
+        )
+        .route("/api/themes/:id/scenes/:scene/usage", get(scene_usage))
         .route("/api/catalog/models", post(add_custom_model))
         .route("/api/ecosystems/:id/connect", post(eco_connect))
         .route("/api/ecosystems/:id", axum::routing::delete(eco_disconnect))
@@ -308,6 +327,171 @@ fn degrade_opts(st: &Settings) -> DegradeOptions {
 }
 
 /// The per-device "what this light will actually do" lanes.
+#[derive(Deserialize)]
+struct NewSequence {
+    name: String,
+    /// Length in ms; taken from the song's analysis when a song is given and
+    /// this is omitted.
+    #[serde(default)]
+    duration_ms: Option<u32>,
+    #[serde(default)]
+    audio: Option<String>,
+}
+
+/// Create an empty sequence (one layer, no effects) to build by hand.
+async fn create_sequence(State(s): State<AppState>, Json(r): Json<NewSequence>) -> R<Json<Value>> {
+    let name = r.name.trim().to_string();
+    if !crate::project::valid_name(&name) {
+        return Err(ApiError(
+            StatusCode::BAD_REQUEST,
+            "sequence names may use letters, numbers, spaces, - and _".into(),
+        ));
+    }
+    if s.project.sequence_names()?.contains(&name) {
+        return Err(ApiError(
+            StatusCode::CONFLICT,
+            format!("a sequence called {name} already exists"),
+        ));
+    }
+    if let Some(a) = &r.audio {
+        crate::library::resolve(&s.project.root, a)
+            .map_err(|e| ApiError(StatusCode::NOT_FOUND, e.to_string()))?;
+    }
+    let duration = r.duration_ms.unwrap_or(60_000);
+    if !(1_000..=3_600_000).contains(&duration) {
+        return Err(ApiError(
+            StatusCode::BAD_REQUEST,
+            "length must be between 1 second and 1 hour".into(),
+        ));
+    }
+    let mut seq = Sequence::new(&name, duration, 25);
+    seq.audio = r.audio.clone();
+    seq.layers.push(marquee_model::sequence::Layer {
+        name: "Layer 1".into(),
+        blend: Default::default(),
+        opacity: 1.0,
+        effects: vec![],
+        generated: false,
+    });
+    s.project.save_sequence(&name, &seq)?;
+    Ok(Json(json!({"created": name})))
+}
+
+fn not_playing(s: &AppState, name: &str) -> R<()> {
+    let st = s.engine.snapshot();
+    if st.state == "playing" && st.sequence.as_deref() == Some(name) {
+        return Err(ApiError(
+            StatusCode::CONFLICT,
+            format!("{name} is playing; stop the show first"),
+        ));
+    }
+    Ok(())
+}
+
+fn seq_error(e: anyhow::Error) -> ApiError {
+    let m = e.to_string();
+    let code = if m.contains("already exists") {
+        StatusCode::CONFLICT
+    } else if m.contains("not found") {
+        StatusCode::NOT_FOUND
+    } else {
+        StatusCode::BAD_REQUEST
+    };
+    ApiError(code, m)
+}
+
+async fn delete_sequence(State(s): State<AppState>, Path(n): Path<String>) -> R<Json<Value>> {
+    not_playing(&s, &n)?;
+    let playlists = s.project.delete_sequence(&n).map_err(seq_error)?;
+    Ok(Json(
+        json!({"deleted": n, "removed_from_playlists": playlists}),
+    ))
+}
+
+#[derive(Deserialize)]
+struct ToName {
+    to: String,
+}
+
+async fn rename_sequence(
+    State(s): State<AppState>,
+    Path(n): Path<String>,
+    Json(r): Json<ToName>,
+) -> R<Json<Value>> {
+    not_playing(&s, &n)?;
+    let to = r.to.trim();
+    let playlists = s.project.rename_sequence(&n, to).map_err(seq_error)?;
+    Ok(Json(
+        json!({"renamed": n, "to": to, "playlists_updated": playlists}),
+    ))
+}
+
+async fn duplicate_sequence(
+    State(s): State<AppState>,
+    Path(n): Path<String>,
+    Json(r): Json<ToName>,
+) -> R<Json<Value>> {
+    let to = r.to.trim();
+    s.project.duplicate_sequence(&n, to).map_err(seq_error)?;
+    Ok(Json(json!({"created": to})))
+}
+
+fn scene_error(e: crate::user_themes::EditError) -> ApiError {
+    use crate::user_themes::Refusal::*;
+    let code = match e.0 {
+        NotFound => StatusCode::NOT_FOUND,
+        ReadOnly => StatusCode::FORBIDDEN,
+        Conflict => StatusCode::CONFLICT,
+        Invalid => StatusCode::BAD_REQUEST,
+    };
+    ApiError(code, e.1)
+}
+
+async fn create_scene(
+    State(s): State<AppState>,
+    Path(theme): Path<String>,
+    Json(r): Json<crate::user_themes::SceneInput>,
+) -> R<Json<Value>> {
+    let key = crate::user_themes::create(&s.project, &theme, &r).map_err(scene_error)?;
+    Ok(Json(json!({"key": key})))
+}
+
+async fn update_scene(
+    State(s): State<AppState>,
+    Path((theme, scene)): Path<(String, String)>,
+    Json(r): Json<crate::user_themes::SceneInput>,
+) -> R<Json<Value>> {
+    let key = crate::user_themes::update(&s.project, &theme, &scene, &r).map_err(scene_error)?;
+    Ok(Json(json!({"key": key})))
+}
+
+async fn delete_scene(
+    State(s): State<AppState>,
+    Path((theme, scene)): Path<(String, String)>,
+) -> R<Json<Value>> {
+    let gone = crate::user_themes::delete(&s.project, &theme, &scene).map_err(scene_error)?;
+    Ok(Json(
+        json!({"deleted": format!("{theme}:{scene}"), "collection_removed": gone}),
+    ))
+}
+
+async fn delete_theme(State(s): State<AppState>, Path(theme): Path<String>) -> R<Json<Value>> {
+    crate::user_themes::delete_collection(&s.project, &theme).map_err(scene_error)?;
+    Ok(Json(json!({"deleted": theme})))
+}
+
+/// Saved sequences with effects from a scene (they keep working if the
+/// scene is changed or deleted).
+async fn scene_usage(
+    State(s): State<AppState>,
+    Path((theme, scene)): Path<(String, String)>,
+) -> R<Json<Value>> {
+    let p = s.project.clone();
+    let used = tokio::task::spawn_blocking(move || crate::user_themes::usage(&p, &theme, &scene))
+        .await??;
+    Ok(Json(json!({"sequences": used})))
+}
+
 async fn preview(State(s): State<AppState>, Path(n): Path<String>) -> R<Json<Value>> {
     let p = s.project.clone();
     let v = tokio::task::spawn_blocking(move || -> anyhow::Result<Value> {
@@ -731,6 +915,53 @@ struct AudioResultReq {
 }
 
 /// A/V calibration, step 2: store the median heard-minus-expected delay.
+/// Forget a light's measured delay and go back to the catalog estimate.
+async fn reset_device_calibration(
+    State(s): State<AppState>,
+    Path(id): Path<String>,
+) -> R<Json<Value>> {
+    let cat = s.project.catalog()?;
+    let mut devices = s.project.devices()?;
+    let d = devices
+        .iter_mut()
+        .find(|d| d.id == id)
+        .ok_or_else(|| ApiError(StatusCode::NOT_FOUND, "no such device".into()))?;
+    let mode_latency = d
+        .config
+        .get("catalog_model")
+        .and_then(|v| v.as_str())
+        .and_then(|m| cat.model(m))
+        .and_then(|m| {
+            m.mode(d.config.get("mode").and_then(|v| v.as_str()))
+                .cloned()
+        })
+        .and_then(|spec| spec.latency_ms);
+    let latency = marquee_model::catalog::estimated_latency_ms(d.tier, mode_latency);
+    d.timing.transport_latency_ms = latency;
+    d.timing.device_response_ms = 0.0;
+    d.timing.jitter_ms_p95 = latency * 0.25;
+    d.timing.measured_at = None;
+    let out = json!({"device": d.id, "latency_ms": latency});
+    s.project.save_devices(&devices)?;
+    Ok(Json(out))
+}
+
+/// Forget a speaker's measured delay.
+async fn reset_speaker_calibration(
+    State(s): State<AppState>,
+    Path(player): Path<String>,
+) -> R<Json<Value>> {
+    let mut st = s.project.settings()?;
+    if st.audio_latency_ms.remove(&player).is_none() {
+        return Err(ApiError(
+            StatusCode::NOT_FOUND,
+            "no measured delay for that speaker".into(),
+        ));
+    }
+    s.project.save_settings(&st)?;
+    Ok(Json(json!({"removed": player})))
+}
+
 async fn calibrate_audio_result(
     State(s): State<AppState>,
     Json(r): Json<AudioResultReq>,
