@@ -145,6 +145,7 @@ pub fn parse(s: &str) -> Result<Imported> {
             fixtures,
             groups,
             background: None,
+            roles: Default::default(),
         },
         devices,
         report,

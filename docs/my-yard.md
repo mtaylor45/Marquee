@@ -34,3 +34,22 @@ Then, in the web app:
 2. **Calibrate** each light and the LiteTunes speaker.
 3. Set the roof line's segment count to match what the Govee app shows. The
    plan assumes 20; Govee doesn't publish the number for the H706C.
+
+## Scene roles
+
+To let scenes treat each part of the house differently, add roles to
+`layout.json` (or set them in the editor's *Scene library → Lighting
+roles*):
+
+```json
+"roles": {
+  "roofline": ["roof"],
+  "architectural_uplighting": ["wash"],
+  "pathway": ["path"],
+  "entrance_lantern": ["sconces"],
+  "seasonal_decoration": ["strings"]
+}
+```
+
+The Caséta string-light plugs are on/off only, so scenes switch them on and
+never try to colour them. See `docs/themes.md`.

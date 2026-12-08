@@ -140,6 +140,7 @@ mod tests {
             )],
             groups: vec![],
             background: None,
+            roles: Default::default(),
         };
         let devices = vec![dev("strip", vec![Capability::Segments { n: 5 }], Tier::T1)];
         let m = DeviceMapper::new(&layout, &devices);

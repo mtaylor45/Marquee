@@ -7,6 +7,8 @@ do, how fast, how to place it) lives in these JSON files.
 * `ecosystems.json` — one entry per ecosystem: connection fields, whether it
   supports discovery, its driver, and status (`available` or `planned`).
 * `models/<ecosystem>.json` — models for that ecosystem.
+* `themes/<id>.json` — scene and theme collections (palettes and how they
+  move), such as `christmas-at-hogwarts.json`. See `docs/themes.md`.
 
 The server merges three sources, later ones overriding earlier ones by `id`:
 

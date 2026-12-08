@@ -13,9 +13,17 @@ tier can actually show:
 Flashing effects (strobe, shimmer) are never generated unless
 ``strobe_allowed`` is passed — the same rule govee-lan-bridge enforces.
 Output is deterministic for the same inputs.
+
+Theme scenes: with ``palette`` (from the scene) only the colours change. With
+``style`` (a full scene, resolved by the server's ``marquee_render::scene``),
+the section looks, brightness, motion and role palettes come from the style
+instead of ``SECTION_LOOK``; this module never derives scene looks itself.
+Scenes never flash, even with ``strobe_allowed``.
 """
 
 from __future__ import annotations
+
+import math
 
 from . import GENERATOR
 
@@ -67,23 +75,65 @@ def fixture_tiers(layout: dict, devices: list[dict]) -> dict[str, str]:
     return out
 
 
-def _fx(eid: str, kind: str, target: str, s: int, e: int, palette: list[dict], params: dict) -> dict:
-    return {"id": eid, "type": kind, "target": target, "start_ms": int(s), "end_ms": int(e),
-            "params": params, "palette": {"colors": palette}, "locked": False, "generated_by": GENERATOR}
+def _fx(eid: str, kind: str, target: str, s: int, e: int, palette: list[dict], params: dict,
+        scene: dict | None = None) -> dict:
+    fx = {"id": eid, "type": kind, "target": target, "start_ms": int(s), "end_ms": int(e),
+          "params": params, "palette": {"colors": palette}, "locked": False, "generated_by": GENERATOR}
+    if scene:
+        fx["scene"] = dict(scene)
+    return fx
+
+
+def style_look(style: dict, fid: str, tier: str, label: str) -> dict:
+    """The server-resolved look pair for a fixture in a section."""
+    role = style.get("roles", {}).get(fid, "default")
+    looks = style["looks"].get(role) or style["looks"]["default"]
+    by_label = looks.get(label) or looks["verse"]
+    cls = "none" if fid in style.get("colorless", []) else tier_class(tier)
+    return by_label[cls]
+
+
+def materialize(look: dict, bars_in_span: int, rotate: int = 0) -> tuple[str, dict, list[dict]]:
+    """Mirror of ``marquee_render::scene::materialize``: bar-scaled params and
+    the look's colours rotated by section."""
+    params = dict(look["params"])
+    for k, v in (look.get("per_bar") or {}).items():
+        params[k] = float(max(1, math.floor(bars_in_span * v + 0.5)))
+    colors = list(look["colors"])
+    if colors:
+        r = rotate % len(colors)
+        colors = colors[r:] + colors[:r]
+    return look["type"], params, colors
 
 
 def generate(analysis: dict, layout: dict, devices: list[dict], *, palette: list[str] | None = None,
-             strobe_allowed: bool = False, motifs: dict[str, str] | None = None) -> list[dict]:
+             strobe_allowed: bool = False, motifs: dict[str, str] | None = None,
+             style: dict | None = None, scene: dict | None = None) -> list[dict]:
     """Return generated layers (``.mqseq`` JSON)."""
     tiers = fixture_tiers(layout, devices)
     pal = palette_for(analysis, palette)
+    if style:
+        scene = scene or style.get("scene")
     sections = analysis.get("sections") or [{"start_ms": 0, "end_ms": analysis["duration_ms"], "label": "verse", "energy": 0.5}]
     bars = analysis.get("bars_ms") or []
     base: list[dict] = []
+    sparkle: list[dict] = []
     n = 0
     for si, sec in enumerate(sections):
         s, e, lab = sec["start_ms"], sec["end_ms"], sec["label"]
         if e <= s:
+            continue
+        nbars_raw = sum(1 for b in bars if s <= b < e) if bars else (e - s) / 2000
+        if style:
+            for fid in sorted(tiers):
+                pair = style_look(style, fid, tiers[fid], lab)
+                kind, params, colors = materialize(pair["base"], nbars_raw, si)
+                n += 1
+                base.append(_fx(f"auto-{n}", kind, fid, s, e, colors, params, scene))
+                if pair.get("sparkle"):
+                    kind, params, colors = materialize(pair["sparkle"], nbars_raw)
+                    n += 1
+                    sparkle.append(_fx(f"auto-{n}", kind, fid, s, e, colors, params, scene))
             continue
         look = SECTION_LOOK.get(lab, SECTION_LOOK["verse"])
         nbars = max(1, sum(1 for b in bars if s <= b < e))
@@ -99,12 +149,17 @@ def generate(analysis: dict, layout: dict, devices: list[dict], *, palette: list
             if lab == "drop" and strobe_allowed and tier_class(tiers[fid]) == "rich":
                 kind, params = "strobe", {"on_beat": True, "duty": 0.25}
             n += 1
-            base.append(_fx(f"auto-{n}", kind, fid, s, e, sec_pal, params))
+            base.append(_fx(f"auto-{n}", kind, fid, s, e, sec_pal, params, scene))
 
     layers = [{"name": "AI base", "blend": "normal", "opacity": 1.0, "effects": base, "generated": True}]
+    if sparkle:
+        layers.append({"name": "AI scene sparkle", "blend": "add", "opacity": 0.7, "effects": sparkle, "generated": True})
 
     # Signature sounds: every hit of a stem gets the same look on the same prop.
+    if style and not style.get("motifs", True):
+        return layers  # quiet scenes stay quiet
     motifs = motifs if motifs is not None else _default_motifs(tiers)
+    color = style["looks"]["default"]["verse"]["rich"]["base"]["colors"][-1] if style else pal[-1]
     accents = []
     for stem, target in sorted(motifs.items()):
         ons = analysis.get("onsets", {})
@@ -113,7 +168,6 @@ def generate(analysis: dict, layout: dict, devices: list[dict], *, palette: list
         tc = tier_class(tiers.get(target, "T3"))
         if tc not in ("rich", "paced"):
             continue  # slow devices cannot show individual hits
-        color = pal[-1]
         min_gap = 250 if tc == "rich" else 400
         last = -10_000
         for t in hits:
@@ -121,7 +175,7 @@ def generate(analysis: dict, layout: dict, devices: list[dict], *, palette: list
                 continue
             last = t
             n += 1
-            accents.append(_fx(f"auto-{n}", "pulse", target, t, t + 220, [color], {"decay": 9.0, "bpm": 272}))
+            accents.append(_fx(f"auto-{n}", "pulse", target, t, t + 220, [color], {"decay": 9.0, "bpm": 272}, scene))
     if accents:
         layers.append({"name": "AI motifs", "blend": "add", "opacity": 0.9, "effects": accents, "generated": True})
     return layers

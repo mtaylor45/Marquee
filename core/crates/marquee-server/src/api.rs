@@ -80,6 +80,10 @@ pub fn router(state: AppState) -> Router {
         .route("/api/analyze", post(analyze))
         .route("/api/analyze/:job", get(analyze_status))
         .route("/api/catalog", get(catalog))
+        .route("/api/themes", get(list_themes))
+        .route("/api/themes/recommend", get(recommend_scene))
+        .route("/api/themes/apply", post(apply_scene))
+        .route("/api/themes/:id", get(get_theme))
         .route("/api/catalog/models", post(add_custom_model))
         .route("/api/ecosystems/:id/connect", post(eco_connect))
         .route("/api/ecosystems/:id", axum::routing::delete(eco_disconnect))
@@ -222,6 +226,10 @@ async fn get_layout(State(s): State<AppState>) -> R<Json<Layout>> {
     Ok(Json(s.project.layout()?))
 }
 async fn put_layout(State(s): State<AppState>, Json(l): Json<Layout>) -> R<Json<Value>> {
+    let problems = l.check_roles();
+    if !problems.is_empty() {
+        return Err(ApiError(StatusCode::BAD_REQUEST, problems.join("; ")));
+    }
     s.project.save_layout(&l)?;
     Ok(Json(json!({"saved": true})))
 }
@@ -797,7 +805,7 @@ async fn ws_session(mut sock: WebSocket, s: AppState) {
     }
 }
 
-#[derive(Deserialize, serde::Serialize)]
+#[derive(Deserialize)]
 struct AnalyzeReq {
     /// Song path relative to `<project>/audio/` (subfolders allowed).
     audio: String,
@@ -806,6 +814,27 @@ struct AnalyzeReq {
     strobe_allowed: bool,
     #[serde(default)]
     palette: Option<Vec<String>>,
+    /// `theme:scene` to generate with (instead of an automatic palette).
+    #[serde(default)]
+    scene: Option<String>,
+    /// `palette` (default): the scene's exact palette through the normal
+    /// auto-sequencer. `full`: also its effects, brightness, motion and roles.
+    #[serde(default)]
+    scene_mode: Option<marquee_render::scene::Mode>,
+}
+
+/// What the worker reads from `analysis/queue/<job>.json`.
+#[derive(serde::Serialize)]
+struct AnalyzeJob {
+    audio: String,
+    sequence: String,
+    strobe_allowed: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    palette: Option<Vec<String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    scene: Option<marquee_model::SceneRef>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    style: Option<marquee_render::scene::WorkerStyle>,
 }
 
 /// Queue an analysis + auto-sequence job for the Python worker.
@@ -818,6 +847,36 @@ async fn analyze(State(s): State<AppState>, Json(r): Json<AnalyzeReq>) -> R<Json
     }
     crate::library::resolve(&s.project.root, &r.audio)
         .map_err(|e| ApiError(StatusCode::NOT_FOUND, e.to_string()))?;
+    let mut out = AnalyzeJob {
+        audio: r.audio.clone(),
+        sequence: r.sequence.clone(),
+        strobe_allowed: r.strobe_allowed,
+        palette: r.palette.clone(),
+        scene: None,
+        style: None,
+    };
+    if let Some(key) = &r.scene {
+        if r.palette.is_some() {
+            return Err(ApiError(
+                StatusCode::BAD_REQUEST,
+                "give either a palette or a scene, not both".into(),
+            ));
+        }
+        let lib = crate::themes::library(&s.project);
+        let (t, sc) = lib
+            .resolve(key)
+            .map_err(|e| ApiError(StatusCode::NOT_FOUND, e.to_string()))?;
+        out.palette = Some(sc.palette.iter().map(|c| t.colors[c].hex.clone()).collect());
+        out.scene = Some(t.scene_ref(sc));
+        if r.scene_mode == Some(marquee_render::scene::Mode::Full) {
+            out.style = Some(marquee_render::scene::worker_style(
+                t,
+                sc,
+                &s.project.layout()?,
+                &s.project.devices()?,
+            ));
+        }
+    }
     let q = s.project.root.join("analysis").join("queue");
     std::fs::create_dir_all(&q)?;
     let job = format!(
@@ -827,7 +886,7 @@ async fn analyze(State(s): State<AppState>, Json(r): Json<AnalyzeReq>) -> R<Json
     );
     crate::project::atomic_write(
         &q.join(format!("{job}.json")),
-        serde_json::to_string(&r)?.as_bytes(),
+        serde_json::to_string(&out)?.as_bytes(),
     )?;
     Ok(Json(json!({"job": job})))
 }
@@ -870,6 +929,63 @@ async fn catalog(State(s): State<AppState>) -> R<Json<Value>> {
         })
         .collect();
     Ok(Json(json!({"ecosystems": ecos, "models": cat.models})))
+}
+
+// ---------------------------------------------------------------------------
+// Scene and theme library
+// ---------------------------------------------------------------------------
+
+async fn list_themes(State(s): State<AppState>) -> Json<Value> {
+    let lib = crate::themes::library(&s.project);
+    Json(json!({
+        "themes": lib.themes.iter().map(crate::themes::theme_json).collect::<Vec<_>>(),
+        "roles": marquee_model::theme::ROLES,
+        "problems": lib.problems,
+    }))
+}
+
+async fn get_theme(State(s): State<AppState>, Path(id): Path<String>) -> R<Json<Value>> {
+    let lib = crate::themes::library(&s.project);
+    lib.theme(&id)
+        .map(|t| Json(crate::themes::theme_json(t)))
+        .ok_or_else(|| ApiError(StatusCode::NOT_FOUND, format!("unknown theme {id}")))
+}
+
+#[derive(Deserialize)]
+struct RecommendQuery {
+    title: String,
+}
+
+/// Scenes suggested for a song title. Suggestions only.
+async fn recommend_scene(
+    State(s): State<AppState>,
+    Query(q): Query<RecommendQuery>,
+) -> Json<Value> {
+    Json(crate::themes::recommend_json(
+        &crate::themes::library(&s.project),
+        &q.title,
+    ))
+}
+
+#[derive(Deserialize)]
+struct ApplySceneBody {
+    sequence: Sequence,
+    #[serde(flatten)]
+    req: crate::themes::ApplyReq,
+}
+
+/// Apply a scene to the sequence in the request body and return the result
+/// with a summary. Nothing is saved: the editor shows the change, and the
+/// person saves it like any other edit.
+async fn apply_scene(State(s): State<AppState>, Json(b): Json<ApplySceneBody>) -> R<Json<Value>> {
+    let mut seq = b.sequence;
+    let summary = crate::themes::apply(
+        &s.project,
+        &mut seq,
+        &b.req,
+        marquee_render::scene::Origin::Editor,
+    )?;
+    Ok(Json(json!({"sequence": seq, "summary": summary})))
 }
 
 /// Save a user-defined model to `<project>/catalog/models/custom.json`.

@@ -44,6 +44,11 @@
 * **Human edits are sacred, per effect.** Saving an edited generated effect
   locks it; regeneration (Rust `Sequence::merge_generated`, Python
   `autoseq.merge`) never overwrites or overlaps locked effects.
+* **Scenes expand in one place.** Built-in scene and theme collections
+  (`catalog/themes/`, `marquee_model::theme`) are expanded into ordinary
+  effects only by `marquee_render::scene`. The editor and MCP call it; for
+  generation the server writes the resolved per-light style into the worker
+  job. See `docs/themes.md`.
 
 ## Data model
 
@@ -56,4 +61,7 @@ sequences/<name>.mqseq   audio/   analysis/<hash>/   render/<seq>/all.fseq
 
 `.mqseq` is JSON: `{version, name, audio, audio_hash, duration_ms, frame_ms,
 timing_tracks[], layers[{name, blend, opacity, generated, effects[]}],
-master, generated_by}`. Layer 0 is the bottom layer.
+master, generated_by}`. Layer 0 is the bottom layer. An effect may carry an
+optional `scene` provenance record (`{theme, scene, name, version}`); the
+format version stays 1. `layout.json` may carry `roles` (role → fixture or
+group ids) used by scenes.

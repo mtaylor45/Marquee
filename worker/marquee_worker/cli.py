@@ -30,13 +30,14 @@ def library_path(project: Path, audio: Path) -> str:
 
 
 def generate(project: Path, audio: Path, name: str, *, strobe: bool = False, palette: list[str] | None = None,
-             stems: bool = True, lyrics: bool = True) -> dict:
+             stems: bool = True, lyrics: bool = True, style: dict | None = None, scene: dict | None = None) -> dict:
     analysis = pipeline.analyze(audio, project / "analysis", stems=stems, lyrics=lyrics)
     layout = _load(project / "layout.json", {"fixtures": [], "groups": []})
     devices = _load(project / "devices.json", [])
     seq_path = project / "sequences" / f"{name}.mqseq"
     existing = _load(seq_path, None)
-    seq = autoseq.build_sequence(name, analysis, layout, devices, existing, palette=palette, strobe_allowed=strobe)
+    seq = autoseq.build_sequence(name, analysis, layout, devices, existing, palette=palette, strobe_allowed=strobe,
+                                 style=style, scene=scene)
     seq["audio"] = library_path(project, audio)
     seq["audio_hash"] = analysis.get("hash")
     targets = {f["id"] for f in layout.get("fixtures", [])} | {g["id"] for g in layout.get("groups", [])}
@@ -63,7 +64,8 @@ def watch(project: Path, interval: float = 2.0) -> None:
                 audio = Path(spec["audio"])
                 if not audio.is_absolute():
                     audio = project / "audio" / audio
-                generate(project, audio, spec["sequence"], strobe=bool(spec.get("strobe_allowed")), palette=spec.get("palette"))
+                generate(project, audio, spec["sequence"], strobe=bool(spec.get("strobe_allowed")), palette=spec.get("palette"),
+                         style=spec.get("style"), scene=spec.get("scene"))
                 status.write_text(json.dumps({"state": "done"}))
             except BaseException as e:  # noqa: BLE001 - report every failure
                 status.write_text(json.dumps({"state": "error", "error": str(e)}))

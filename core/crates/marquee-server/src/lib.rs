@@ -16,6 +16,7 @@ pub mod showmode;
 pub mod showrunner;
 pub mod solar;
 pub mod stats;
+pub mod themes;
 
 use std::sync::Arc;
 

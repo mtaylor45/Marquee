@@ -244,6 +244,7 @@ mod tests {
             },
             locked: false,
             generated_by: None,
+            scene: None,
         }
     }
 

@@ -1,3 +1,5 @@
+use std::collections::BTreeMap;
+
 use serde::{Deserialize, Serialize};
 
 use crate::{DeviceId, Tier};
@@ -131,9 +133,55 @@ pub struct Layout {
     pub groups: Vec<Group>,
     #[serde(default)]
     pub background: Option<String>,
+    /// Optional lighting roles (`roofline`, `pathway`, …) → fixture or
+    /// group ids. Explicit only: never inferred from names.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub roles: BTreeMap<String, Vec<String>>,
 }
 
 impl Layout {
+    /// Problems with `roles`: unknown role names or targets, or a fixture
+    /// mapped to two roles.
+    pub fn check_roles(&self) -> Vec<String> {
+        let mut p = vec![];
+        let mut owner: BTreeMap<String, &str> = BTreeMap::new();
+        for (role, targets) in &self.roles {
+            if !crate::theme::ROLES.contains(&role.as_str()) {
+                p.push(format!("unknown role {role}"));
+            }
+            for t in targets {
+                let fixtures = self.resolve(t);
+                if fixtures.is_empty() {
+                    p.push(format!("role {role}: unknown fixture or group {t}"));
+                }
+                for f in fixtures {
+                    if let Some(prev) = owner.insert(f.clone(), role) {
+                        if prev != role {
+                            p.push(format!("{f} is in both {prev} and {role}"));
+                        }
+                    }
+                }
+            }
+        }
+        p
+    }
+
+    /// Fixture id → role, for valid role mappings only.
+    pub fn fixture_roles(&self) -> BTreeMap<String, String> {
+        let mut out = BTreeMap::new();
+        for (role, targets) in &self.roles {
+            if !crate::theme::ROLES.contains(&role.as_str()) {
+                continue;
+            }
+            for t in targets {
+                for f in self.resolve(t) {
+                    out.entry(f).or_insert_with(|| role.clone());
+                }
+            }
+        }
+        out
+    }
+
     pub fn fixture(&self, id: &str) -> Option<&Fixture> {
         self.fixtures.iter().find(|f| f.id == id)
     }
@@ -192,9 +240,40 @@ mod tests {
                 },
             ],
             background: None,
+            roles: Default::default(),
         };
         assert_eq!(l.resolve("all"), vec!["a", "b"]);
         assert!(l.resolve("nope").is_empty());
+    }
+
+    #[test]
+    fn roles_resolve_and_conflicts_are_reported() {
+        let p = Point3::default();
+        let mut l = Layout {
+            fixtures: vec![
+                Fixture::single("a", "A", p, "d1"),
+                Fixture::single("b", "B", p, "d2"),
+            ],
+            groups: vec![Group {
+                id: "g".into(),
+                name: "G".into(),
+                members: vec!["a".into(), "b".into()],
+                buffer_style: BufferStyle::PerModel,
+            }],
+            background: None,
+            roles: Default::default(),
+        };
+        assert!(l.fixture_roles().is_empty());
+        l.roles.insert("pathway".into(), vec!["g".into()]);
+        assert!(l.check_roles().is_empty());
+        assert_eq!(l.fixture_roles()["b"], "pathway");
+        l.roles
+            .insert("roofline".into(), vec!["a".into(), "zz".into()]);
+        l.roles.insert("garage".into(), vec![]);
+        let p = l.check_roles().join("\n");
+        assert!(p.contains("unknown role garage"));
+        assert!(p.contains("unknown fixture or group zz"));
+        assert!(p.contains("a is in both"));
     }
 
     #[test]

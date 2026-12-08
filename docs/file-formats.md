@@ -24,3 +24,18 @@ controllers; never sparse for HinksPix SD export.
 
 Every element written to `ElementEffects` is also written to
 `DisplayElements` (xLights silently drops rows missing from it on save).
+
+## Marquee sequences (`.mqseq`) and layouts
+
+Both are JSON; see `docs/architecture.md` for the shape. Two optional fields
+were added without changing the format version (1); older files load
+unchanged and older builds ignore the new fields:
+
+* effect `scene`: `{theme, scene, name, version}`, recording which built-in
+  scene last wrote the effect. Informational only; rendering never reads it.
+* layout `roles`: `{"roofline": ["roof"], "pathway": ["path"], ...}`. Roles
+  are `roofline`, `architectural_uplighting`, `pathway`, `entrance_lantern`
+  and `seasonal_decoration`; a fixture may have one role.
+
+Theme collections (`catalog/themes/*.json`) are described in
+`docs/themes.md`.
