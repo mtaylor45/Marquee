@@ -2,8 +2,8 @@
   // 3D yard preview: every fixture node is a point coloured by live output.
   import { onDestroy, onMount } from 'svelte';
   import * as THREE from 'three';
-  import { api } from '$lib/api';
-  import { live } from '$lib/live.svelte';
+  import { api } from '#lib/api';
+  import { live } from '#lib/live.svelte';
 
   let host: HTMLDivElement;
   let stop = () => {};

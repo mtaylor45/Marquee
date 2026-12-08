@@ -1,11 +1,11 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { page } from '$app/state';
-  import { api, fmtTime, hex, rgb } from '$lib/api';
-  import { live } from '$lib/live.svelte';
-  import { applyDrag, cssGradient, nextId, type Effect } from '$lib/timeline';
-  import SongPicker from '$lib/SongPicker.svelte';
-  import { title as songTitle } from '$lib/songs';
+  import { api, fmtTime, hex, rgb } from '#lib/api';
+  import { live } from '#lib/live.svelte';
+  import { applyDrag, cssGradient, nextId, type Effect } from '#lib/timeline';
+  import SongPicker from '#lib/SongPicker.svelte';
+  import { title as songTitle } from '#lib/songs';
 
   const name = decodeURIComponent(page.params.name ?? '');
   let seq = $state<any>(null);
@@ -199,9 +199,9 @@
                 onkeydown={(ev) => keyNudge(ev, li, ei)}
                 onfocus={() => (selected = { layer: li, idx: ei })}
               >
-                <span class="grip l" onpointerdown={(ev) => startDrag(ev, li, ei, 'start')}></span>
+                <span class="grip l" role="separator" aria-orientation="vertical" aria-label="Resize start" onpointerdown={(ev) => startDrag(ev, li, ei, 'start')}></span>
                 <span class="fxlabel">{e.type} · {e.target}</span>
-                <span class="grip r" onpointerdown={(ev) => startDrag(ev, li, ei, 'end')}></span>
+                <span class="grip r" role="separator" aria-orientation="vertical" aria-label="Resize end" onpointerdown={(ev) => startDrag(ev, li, ei, 'end')}></span>
               </div>
             {/each}
           </div>

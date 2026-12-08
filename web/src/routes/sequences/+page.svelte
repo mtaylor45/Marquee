@@ -1,9 +1,9 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { goto } from '$app/navigation';
-  import { api } from '$lib/api';
-  import SongPicker from '$lib/SongPicker.svelte';
-  import type { Song } from '$lib/songs';
+  import { api } from '#lib/api';
+  import SongPicker from '#lib/SongPicker.svelte';
+  import type { Song } from '#lib/songs';
 
   let sequences = $state<string[]>([]);
   let msg = $state('');

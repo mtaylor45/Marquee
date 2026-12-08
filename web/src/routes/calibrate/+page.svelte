@@ -2,15 +2,15 @@
   // Phone-camera latency wizard: sync clocks over the WebSocket, point the
   // camera at one light, fire black→white steps and time the luminance edge.
   import { onDestroy, onMount } from 'svelte';
-  import { api } from '$lib/api';
-  import { detectEdge } from '$lib/clock';
-  import { autoThreshold, clickDelays, detectClicks } from '$lib/clicks';
-  import { live } from '$lib/live.svelte';
+  import { api } from '#lib/api';
+  import { detectEdge } from '#lib/clock';
+  import { autoThreshold, clickDelays, detectClicks } from '#lib/clicks';
+  import { live } from '#lib/live.svelte';
 
   let devices = $state<any[]>([]);
   let device = $state('');
   let video: HTMLVideoElement;
-  let stream: MediaStream | null = null;
+  let stream = $state<MediaStream | null>(null);
   let samples = $state<number[]>([]);
   let running = $state(false);
   let msg = $state('');

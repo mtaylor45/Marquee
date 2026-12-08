@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { api } from '$lib/api';
+  import { api } from '#lib/api';
 
   let s = $state<any>(null);
   let ma = $state({ url: '', token: '', player_id: '' });

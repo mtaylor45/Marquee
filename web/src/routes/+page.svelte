@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { api, fmtTime } from '$lib/api';
-  import { live } from '$lib/live.svelte';
+  import { api, fmtTime } from '#lib/api';
+  import { live } from '#lib/live.svelte';
 
   let sequences = $state<string[]>([]);
   let music = $state<any>(null);
