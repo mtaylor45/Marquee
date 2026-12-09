@@ -1,0 +1,7 @@
+#cloud-config
+# Marquee image: settings live in marquee-config.txt, not here.
+# cloud-init only grows the root partition on first boot.
+users: []
+ssh_pwauth: false
+package_update: false
+package_upgrade: false

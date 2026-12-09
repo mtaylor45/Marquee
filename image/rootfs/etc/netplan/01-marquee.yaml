@@ -1,0 +1,5 @@
+# Marquee: NetworkManager owns every interface (Ethernet DHCP by default,
+# Wi-Fi via the setup page). Managed by the image; edit with care.
+network:
+  version: 2
+  renderer: NetworkManager

@@ -1,0 +1,27 @@
+# Marquee song-analysis worker (Raspberry Pi image).
+[Unit]
+Description=Marquee song analysis worker
+After=marquee.service
+PartOf=marquee.target
+
+[Service]
+User=marquee
+Group=marquee
+WorkingDirectory=/var/lib/marquee
+Environment=PYTHONPATH=/opt/marquee/sdk/python
+Environment=NUMBA_CACHE_DIR=/var/lib/marquee/.cache/numba
+ExecStart=/opt/marquee/venv/bin/marquee-worker watch --project /var/lib/marquee/project
+Restart=always
+RestartSec=10
+# Analysis is heavy; never let it starve the show.
+Nice=15
+CPUWeight=20
+IOWeight=20
+NoNewPrivileges=yes
+ProtectSystem=full
+ProtectHome=yes
+PrivateTmp=yes
+ReadWritePaths=/var/lib/marquee
+
+[Install]
+WantedBy=marquee.target

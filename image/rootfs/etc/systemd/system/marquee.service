@@ -1,0 +1,35 @@
+# Marquee show server (Raspberry Pi image). Started by marquee-setup once the
+# Pi is on a network; see /opt/marquee/setup.
+[Unit]
+Description=Marquee show server
+After=network.target
+PartOf=marquee.target
+
+[Service]
+User=marquee
+Group=marquee
+SupplementaryGroups=dialout
+WorkingDirectory=/var/lib/marquee
+Environment=MARQUEE_PROJECT=/var/lib/marquee/project
+Environment=MARQUEE_WEB=/opt/marquee/web
+Environment=MARQUEE_DRIVERS=/opt/marquee/drivers
+Environment=MARQUEE_LISTEN=0.0.0.0:8070
+Environment=PYTHONPATH=/opt/marquee/sdk/python
+# The venv's python3 (with pylutron-caseta) and Node 22 run the bundled plugins.
+Environment=PATH=/opt/marquee/venv/bin:/opt/marquee/bin:/usr/local/bin:/usr/bin:/bin
+Environment=RUST_LOG=info
+# Optional MARQUEE_TOKEN=..., written by marquee-config.txt or by hand.
+EnvironmentFile=-/etc/marquee/marquee.env
+ExecStart=/opt/marquee/bin/marquee serve
+Restart=always
+RestartSec=3
+# Timing matters more than throughput: keep the show ahead of song analysis.
+Nice=-5
+NoNewPrivileges=yes
+ProtectSystem=full
+ProtectHome=yes
+PrivateTmp=yes
+ReadWritePaths=/var/lib/marquee
+
+[Install]
+WantedBy=marquee.target

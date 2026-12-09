@@ -1,0 +1,15 @@
+# Network onboarding and first-run settings. Opens the Marquee-Setup Wi-Fi
+# network when the Pi has no network, and starts marquee.target when it has.
+[Unit]
+Description=Marquee setup and Wi-Fi onboarding
+After=NetworkManager.service avahi-daemon.service
+Wants=NetworkManager.service
+
+[Service]
+ExecStart=/usr/bin/python3 /opt/marquee/setup/marquee_setup.py
+Restart=always
+RestartSec=2
+StateDirectory=marquee-setup
+
+[Install]
+WantedBy=multi-user.target

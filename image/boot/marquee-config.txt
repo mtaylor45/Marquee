@@ -1,0 +1,30 @@
+# Marquee — optional settings for the first start
+#
+# You don't need this file. With nothing filled in, Marquee opens a Wi-Fi
+# network called "Marquee-Setup-XXXX": join it with your phone and a setup
+# page walks you through the rest. With an Ethernet cable plugged in it just
+# starts; open http://marquee.local
+#
+# To skip the phone step, fill in the lines below before you put the card in
+# the Pi. Passwords are erased from this file once they have been applied.
+
+# Your home Wi-Fi
+WIFI_SSID=
+WIFI_PASSWORD=
+# yes if the network is hidden
+WIFI_HIDDEN=
+# Two-letter country code, e.g. US, GB, DE, AU
+WIFI_COUNTRY=
+
+# Name on the network (letters, numbers, dashes): http://<name>.local
+HOSTNAME=
+# Time zone, e.g. America/New_York, Europe/London
+TIMEZONE=
+
+# Advanced ---------------------------------------------------------------
+# Put a password (8+ characters) on the Marquee-Setup network.
+SETUP_PASSWORD=
+# Require this token for the Marquee API (Home Assistant and MCP send it).
+MARQUEE_TOKEN=
+# Turn on SSH and set the password for the "admin" user.
+SSH_PASSWORD=

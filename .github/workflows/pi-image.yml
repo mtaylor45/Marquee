@@ -1,0 +1,55 @@
+name: Raspberry Pi image
+# Builds marquee-pi-<version>.img.xz. Runs on tags (attached to the GitHub
+# release) and by hand from the Actions tab. Uses GitHub's arm64 runner so
+# the chroot steps run natively; the Rust build cross-compiles either way.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+jobs:
+  image:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 120
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - name: Test the setup service
+        run: python -m unittest discover -s image/tests -v
+      - uses: docker/setup-buildx-action@v3
+      - name: Build Marquee for arm64
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: image/Dockerfile.artifacts
+          platforms: linux/arm64
+          outputs: type=local,dest=artifacts
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      - name: Install image tools
+        run: sudo apt-get update && sudo apt-get install -y cloud-guest-utils zerofree xz-utils file
+      - name: Cache the Ubuntu base image
+        uses: actions/cache@v4
+        with:
+          path: image/.cache
+          key: ubuntu-${{ hashFiles('image/config.env') }}
+      - name: Build the image
+        env:
+          MARQUEE_IMAGE_URL: https://github.com/${{ github.repository }}/releases/download/${{ github.ref_name }}/marquee-pi-${{ github.ref_name }}.img.xz
+        run: sudo -E image/build.sh --artifacts artifacts --out dist --version "${{ github.ref_name }}"
+      - uses: actions/upload-artifact@v4
+        if: github.ref_type != 'tag'
+        with:
+          name: marquee-pi-image
+          path: dist/*
+          compression-level: 0
+      - name: Attach to the release
+        if: github.ref_type == 'tag'
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --generate-notes
+          gh release upload "$GITHUB_REF_NAME" dist/*.img.xz dist/*.sha256 dist/rpi-imager.json --clobber

@@ -1,0 +1,3 @@
+# Marquee image: not used. NetworkManager and the Marquee setup page manage
+# the network. To preset Wi-Fi, edit marquee-config.txt instead.
+version: 2

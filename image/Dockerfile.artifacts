@@ -1,0 +1,73 @@
+# syntax=docker/dockerfile:1.7
+# Builds everything Marquee needs on a Raspberry Pi (arm64) and exports it as
+# a file tree rooted at /opt/marquee, which image/build.sh copies into the
+# Ubuntu image. Build with:
+#
+#   docker buildx build --platform linux/arm64 -f image/Dockerfile.artifacts \
+#     --output type=local,dest=image/out/artifacts .
+#
+# On an arm64 host (Pi 5, GitHub ubuntu-24.04-arm runner, Apple silicon) this
+# is native. On x86 it runs under QEMU and the Rust build takes a long time.
+
+# Where base images come from; point at a pull-through cache (e.g. Harbor or
+# mirror.gcr.io/library) to avoid Docker Hub rate limits.
+ARG HUB=docker.io/library
+
+# The web app is plain JS/CSS, so build it on the host architecture (fast).
+FROM --platform=$BUILDPLATFORM ${HUB}/node:22-bookworm-slim AS web
+WORKDIR /src/web
+COPY web/package.json web/package-lock.json* ./
+RUN npm ci --no-audit --no-fund
+COPY web/ ./
+RUN npm run build
+
+# Show server, cross-compiled on the build host (no QEMU for the slow part).
+# Debian bookworm's glibc (2.36) is older than Ubuntu 24.04's (2.39), so the
+# binary runs on the Pi image as is.
+FROM --platform=$BUILDPLATFORM ${HUB}/rust:1-bookworm AS core
+RUN dpkg --add-architecture arm64 && apt-get update \
+    && apt-get install -y --no-install-recommends pkg-config libssl-dev:arm64 \
+    && if [ "$(uname -m)" != aarch64 ]; then \
+         apt-get install -y --no-install-recommends gcc-aarch64-linux-gnu libc6-dev-arm64-cross; fi \
+    && rm -rf /var/lib/apt/lists/*
+ENV CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER=aarch64-linux-gnu-gcc \
+    PKG_CONFIG_ALLOW_CROSS=1 \
+    PKG_CONFIG_PATH=/usr/lib/aarch64-linux-gnu/pkgconfig
+WORKDIR /src
+COPY rust-toolchain.toml ./
+RUN rustup toolchain install \
+    && rustup target add aarch64-unknown-linux-gnu \
+    && if [ "$(uname -m)" = aarch64 ]; then ln -sf "$(command -v gcc)" /usr/local/bin/aarch64-linux-gnu-gcc; fi
+COPY Cargo.toml Cargo.lock ./
+COPY core core
+COPY sdk/rust sdk/rust
+COPY catalog catalog
+COPY examples examples
+RUN cargo build --release -p marquee-server --target aarch64-unknown-linux-gnu \
+    && cp target/aarch64-unknown-linux-gnu/release/marquee /marquee
+
+# Python environment for the analysis worker and the Python plugins. Built on
+# the same Ubuntu release as the image so the venv's interpreter
+# (/usr/bin/python3.12) and compiled wheels match.
+FROM ${HUB}/ubuntu:24.04 AS python
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        python3 python3-venv python3-dev build-essential libsndfile1 \
+    && rm -rf /var/lib/apt/lists/*
+COPY worker /tmp/worker
+RUN python3 -m venv /opt/marquee/venv \
+    && /opt/marquee/venv/bin/pip install --no-cache-dir --upgrade pip \
+    && /opt/marquee/venv/bin/pip install --no-cache-dir "/tmp/worker[audio]" pylutron-caseta \
+    && find /opt/marquee/venv -name '__pycache__' -prune -exec rm -rf {} +
+
+# Node 22.18+ runs the TypeScript plugins directly; Ubuntu's nodejs is too old.
+FROM ${HUB}/node:22-bookworm-slim AS node
+
+FROM scratch AS export
+COPY --from=core   /marquee                    /opt/marquee/bin/marquee
+COPY --from=node   /usr/local/bin/node         /opt/marquee/bin/node
+COPY --from=web    /src/web/build              /opt/marquee/web
+COPY --from=python /opt/marquee/venv           /opt/marquee/venv
+COPY drivers     /opt/marquee/drivers
+COPY sdk/python  /opt/marquee/sdk/python
+COPY sdk/ts      /opt/marquee/sdk/ts
+COPY examples    /opt/marquee/examples

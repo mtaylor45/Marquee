@@ -18,7 +18,7 @@ It imports and exports xLights files (`.xsq`, `xlights_rgbeffects.xml`,
 
 * [Features](#features)
 * [Screenshots](#screenshots)
-* [Install](#install): [try it without lights](#try-it-without-lights) · [Docker](#docker-compose) · [native](#native-install) · [updating](#updating)
+* [Install](#install): [Raspberry Pi image](docs/raspberry-pi.md) · [try it without lights](#try-it-without-lights) · [Docker](#docker-compose) · [native](#native-install) · [updating](#updating)
 * [Configure](#configure)
 * [Create your first show](#create-your-first-show)
 * [Repository layout](#repository-layout) · [Tests](#tests) · [License](#license)
@@ -123,6 +123,13 @@ Requirements to build from source:
 | Node.js | 22.18 or newer. It builds the web app and runs the TypeScript LiteTunes plugin. |
 | Python | 3.10 or newer, for the worker and the Caséta and Home Assistant plugins. |
 | OS | Linux. The Docker images are Debian bookworm, and the native steps below are for Debian/Ubuntu. |
+
+### Raspberry Pi
+
+The simplest install: flash `marquee-pi-<version>.img.xz` from the releases
+to a micro SD card with Raspberry Pi Imager or balenaEtcher, power on the
+Pi, and finish setup from your phone. See
+[docs/raspberry-pi.md](docs/raspberry-pi.md).
 
 ### Try it without lights
 

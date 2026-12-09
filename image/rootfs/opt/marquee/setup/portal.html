@@ -1,0 +1,350 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#14182b">
+<title>Set up Marquee</title>
+<style>
+  :root {
+    --sky: #14182b; --panel: #1e2440; --raised: #283058; --line: #3a4266;
+    --ink: #e9ecf5; --muted: #9aa1c0; --bulb: #ffc24b; --live: #59d8e6; --danger: #ff5d5d;
+    --r: 14px;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--sky); color: var(--ink);
+    font: 17px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  main { max-width: 460px; margin: 0 auto; padding: 20px 18px calc(32px + env(safe-area-inset-bottom)); }
+  header { display: flex; align-items: center; gap: 12px; margin: 6px 0 22px; }
+  header svg { width: 44px; height: 44px; flex: none; }
+  header b { font-size: 20px; letter-spacing: .01em; }
+  header small { display: block; color: var(--muted); font-size: 13px; }
+  h1 { font-size: 26px; line-height: 1.2; margin: 0 0 8px; }
+  p { margin: 0 0 14px; color: var(--muted); }
+  p strong, li strong { color: var(--ink); }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: var(--r); padding: 16px; margin: 0 0 14px; }
+  .step { display: none; animation: in .25s ease; }
+  .step.on { display: block; }
+  @keyframes in { from { opacity: 0; transform: translateY(6px); } }
+  button, .btn { appearance: none; display: block; width: 100%; border: 0; border-radius: 12px;
+    padding: 15px 18px; font: inherit; font-weight: 650; cursor: pointer; text-align: center;
+    background: var(--bulb); color: #1a1405; text-decoration: none; margin-top: 10px; }
+  button.ghost, .btn.ghost { background: transparent; color: var(--ink); border: 1px solid var(--line); font-weight: 550; }
+  button.link { background: none; color: var(--live); padding: 10px 0; width: auto; font-weight: 550; }
+  button:disabled { opacity: .55; cursor: default; }
+  label { display: block; font-size: 14px; color: var(--muted); margin: 14px 0 6px; }
+  input, select { width: 100%; font: inherit; color: var(--ink); background: var(--sky);
+    border: 1px solid var(--line); border-radius: 10px; padding: 13px 12px; }
+  input:focus, select:focus { outline: 2px solid var(--live); outline-offset: 1px; border-color: transparent; }
+  .row { display: flex; gap: 8px; align-items: center; }
+  .row input { flex: 1; }
+  .row button { width: auto; margin: 0; padding: 13px 14px; }
+  .nets { list-style: none; margin: 0; padding: 0; }
+  .nets li button { display: flex; align-items: center; gap: 12px; margin: 0 0 8px; text-align: left;
+    background: var(--panel); color: var(--ink); border: 1px solid var(--line); font-weight: 550; }
+  .nets li button:active { background: var(--raised); }
+  .nets .name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .bars { display: inline-flex; gap: 2px; align-items: flex-end; height: 16px; }
+  .bars i { width: 4px; background: var(--line); border-radius: 1px; }
+  .bars i.lit { background: var(--live); }
+  .lock { width: 14px; height: 14px; color: var(--muted); }
+  .note { font-size: 14px; color: var(--muted); }
+  .err { background: rgba(255,93,93,.12); border: 1px solid rgba(255,93,93,.5); color: #ffd6d6;
+    border-radius: 12px; padding: 12px 14px; margin: 0 0 16px; font-size: 15px; }
+  .url { font: 600 17px/1.3 ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--bulb);
+    background: var(--sky); border: 1px dashed var(--line); border-radius: 10px; padding: 12px; text-align: center;
+    word-break: break-all; margin: 8px 0; }
+  ol { padding-left: 22px; color: var(--muted); margin: 0 0 6px; }
+  ol li { margin: 0 0 10px; }
+  dl { display: grid; grid-template-columns: auto 1fr; gap: 6px 14px; margin: 0; font-size: 15px; }
+  dt { color: var(--muted); } dd { margin: 0; overflow-wrap: anywhere; }
+  details summary { color: var(--live); cursor: pointer; padding: 10px 0 0; font-size: 15px; }
+  .dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: var(--live);
+    box-shadow: 0 0 10px var(--live); margin-right: 8px; vertical-align: 1px; }
+  .spin { width: 42px; height: 42px; margin: 8px auto 18px; border-radius: 50%;
+    border: 4px solid var(--line); border-top-color: var(--bulb); animation: sp 1s linear infinite; }
+  @keyframes sp { to { transform: rotate(360deg); } }
+  .center { text-align: center; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <svg viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="14" fill="#1e2440"/><path d="M8 22 Q32 34 56 22" stroke="#3a4266" stroke-width="2" fill="none"/><ellipse cx="14" cy="30" rx="5" ry="7" fill="#ffc24b"/><ellipse cx="32" cy="34" rx="5" ry="7" fill="#59d8e6"/><ellipse cx="50" cy="30" rx="5" ry="7" fill="#ff5d5d"/></svg>
+    <div><b>Marquee</b><small id="ver">Light show server</small></div>
+  </header>
+
+  <div id="error" class="err" role="alert" hidden></div>
+
+  <!-- ===================== Setup over the Marquee-Setup network ===================== -->
+  <section class="step" id="s-welcome">
+    <h1>Let's get your Marquee online</h1>
+    <p>It takes about a minute. You'll pick your home Wi-Fi, give Marquee a name, and you're done.</p>
+    <button data-go="s-network">Get started</button>
+  </section>
+
+  <section class="step" id="s-network">
+    <h1>Choose your Wi-Fi</h1>
+    <p>Pick the network your lights are on.</p>
+    <ul class="nets" id="nets"></ul>
+    <p class="note" id="nonets" hidden>No networks found yet. Try again, or type its name below.</p>
+    <button class="ghost" id="rescan">Look again</button>
+    <button class="link" id="other">My network isn't listed</button>
+  </section>
+
+  <section class="step" id="s-password">
+    <h1 id="pw-title">Wi-Fi password</h1>
+    <div id="manual" hidden>
+      <label for="ssid">Network name</label>
+      <input id="ssid" autocapitalize="off" autocomplete="off" spellcheck="false">
+      <label class="row" style="color:var(--ink)"><input type="checkbox" id="hidden" style="width:auto"> It's a hidden network</label>
+    </div>
+    <div id="pw-box">
+      <label for="pw">Password</label>
+      <div class="row">
+        <input id="pw" type="password" autocapitalize="off" autocomplete="off" spellcheck="false">
+        <button class="ghost" id="peek" type="button" aria-label="Show password">Show</button>
+      </div>
+      <p class="note" style="margin-top:8px">Passwords are case-sensitive.</p>
+    </div>
+    <button id="pw-next">Next</button>
+    <button class="ghost" data-go="s-network">Back</button>
+  </section>
+
+  <section class="step" id="s-finish">
+    <h1>Almost done</h1>
+    <div class="card">
+      <label for="name" style="margin-top:0">Name for this Marquee</label>
+      <input id="name" autocapitalize="off" spellcheck="false" placeholder="marquee">
+      <p class="note" style="margin:8px 0 0">You'll open it at <strong id="name-url">marquee.local</strong></p>
+      <label for="tz">Time zone</label>
+      <select id="tz"></select>
+      <details>
+        <summary>Wi-Fi country</summary>
+        <label for="cc">Sets which Wi-Fi channels are allowed</label>
+        <select id="cc"></select>
+      </details>
+    </div>
+    <div class="card">
+      <p style="margin:0 0 6px"><strong>When you tap Connect</strong></p>
+      <ol style="margin:0">
+        <li id="leave-li">This phone will leave the <strong>Marquee-Setup</strong> network.</li>
+        <li>Rejoin your home Wi-Fi (<strong class="ssid-name"></strong>).</li>
+        <li>Open <strong class="open-url">http://marquee.local</strong> in your browser.</li>
+      </ol>
+    </div>
+    <button id="connect">Connect</button>
+    <button class="ghost" data-go="s-network">Back</button>
+  </section>
+
+  <section class="step" id="s-connecting">
+    <div class="spin" aria-hidden="true"></div>
+    <h1 class="center">Joining <span class="ssid-name"></span>…</h1>
+    <p class="center">Your phone will drop off this network now. That's expected.</p>
+    <div class="card">
+      <ol style="margin:0">
+        <li>Go to your phone's Wi-Fi settings and join <strong class="ssid-name"></strong>.</li>
+        <li>Wait about 30 seconds, then open:
+          <div class="url open-url">http://marquee.local</div></li>
+        <li>If that address doesn't open, look for <strong class="host-name">marquee</strong> in your router's
+          list of devices and open its address.</li>
+      </ol>
+    </div>
+    <p class="note">If Marquee can't join, the <strong>Marquee-Setup</strong> network comes back within a
+      minute. Join it again and this page will say what went wrong.</p>
+  </section>
+
+  <!-- ===================== On the home network ===================== -->
+  <section class="step" id="s-online">
+    <h1 id="on-title">Marquee is online</h1>
+    <p id="on-sub">Check these settings, then open Marquee.</p>
+    <div class="card">
+      <dl>
+        <dt>Connected</dt><dd><span class="dot"></span><span id="on-via"></span></dd>
+        <dt>Address</dt><dd id="on-ip"></dd>
+      </dl>
+    </div>
+    <div class="card">
+      <label for="name2" style="margin-top:0">Name for this Marquee</label>
+      <input id="name2" autocapitalize="off" spellcheck="false">
+      <label for="tz2">Time zone</label>
+      <select id="tz2"></select>
+      <details>
+        <summary>Wi-Fi country</summary>
+        <label for="cc2">Sets which Wi-Fi channels are allowed</label>
+        <select id="cc2"></select>
+      </details>
+    </div>
+    <button id="save">Save and open Marquee</button>
+    <a class="btn ghost" id="open">Open Marquee</a>
+    <details class="card" style="margin-top:14px">
+      <summary style="padding:0">Wi-Fi</summary>
+      <p class="note" style="margin-top:10px" id="wifi-now"></p>
+      <button class="ghost" id="change-wifi">Join a different Wi-Fi network</button>
+      <button class="ghost" id="forget">Forget Wi-Fi and restart setup</button>
+    </details>
+  </section>
+</main>
+
+<script>
+(() => {
+  const $ = (s) => document.querySelector(s);
+  const $$ = (s) => [...document.querySelectorAll(s)];
+  let status = {}, options = null;
+  const pick = { ssid: '', secure: true, hidden: false, password: '' };
+  const guessTz = (() => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone; } catch { return ''; } })();
+
+  function show(id) {
+    $$('.step').forEach((s) => s.classList.toggle('on', s.id === id));
+    window.scrollTo(0, 0);
+  }
+  function error(msg) { const e = $('#error'); e.textContent = msg || ''; e.hidden = !msg; }
+  async function api(path, body) {
+    const r = await fetch(path, body === undefined ? {} : {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(j.error || 'Something went wrong. Try again.');
+    return j;
+  }
+  const slug = (s) => s.toLowerCase().trim().replace(/[^a-z0-9-]+/g, '-').replace(/-+/g, '-').replace(/^-|-$/g, '').slice(0, 63);
+  function fill(sel, items, value) {
+    sel.replaceChildren(...items.map(([v, t]) => { const o = new Option(t, v); o.selected = v === value; return o; }));
+  }
+  function bars(sig) {
+    const n = sig > 70 ? 4 : sig > 50 ? 3 : sig > 30 ? 2 : 1;
+    return '<span class="bars" aria-label="signal ' + n + ' of 4">' +
+      [6, 9, 12, 16].map((h, i) => `<i style="height:${h}px" class="${i < n ? 'lit' : ''}"></i>`).join('') + '</span>';
+  }
+  const lockSvg = '<svg class="lock" viewBox="0 0 16 16" aria-label="password"><path fill="currentColor" d="M4 7V5a4 4 0 1 1 8 0v2h1v8H3V7h1zm2 0h4V5a2 2 0 1 0-4 0v2z"/></svg>';
+
+  function renderNets() {
+    const ul = $('#nets');
+    ul.replaceChildren();
+    for (const n of status.networks || []) {
+      const li = document.createElement('li');
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.innerHTML = bars(n.signal) + '<span class="name"></span>' + (n.secure ? lockSvg : '');
+      b.querySelector('.name').textContent = n.ssid;
+      b.onclick = () => choose(n.ssid, n.secure, false);
+      li.append(b); ul.append(li);
+    }
+    $('#nonets').hidden = (status.networks || []).length > 0;
+  }
+  function choose(ssid, secure, manual) {
+    Object.assign(pick, { ssid, secure, hidden: false, password: '' });
+    $('#manual').hidden = !manual;
+    $('#pw-box').hidden = !secure && !manual;
+    $('#pw-title').textContent = manual ? 'Your network' : ssid;
+    $('#pw').value = '';
+    if (!secure && !manual) return finish();
+    show('s-password');
+    (manual ? $('#ssid') : $('#pw')).focus();
+  }
+  function setOpenUrl() {
+    const name = slug($('#name').value) || 'marquee';
+    $('#name-url').textContent = name + '.local';
+    $$('.open-url').forEach((e) => e.textContent = 'http://' + name + '.local');
+    $$('.host-name').forEach((e) => e.textContent = name);
+    $$('.ssid-name').forEach((e) => e.textContent = pick.ssid);
+  }
+  function finish() { setOpenUrl(); show('s-finish'); }
+
+  function fillSettings(nameSel, tzSel, ccSel) {
+    const tz = status.timezone || (options.timezones.includes(guessTz) ? guessTz : 'America/New_York');
+    fill($(tzSel), options.timezones.map((z) => [z, z.replace(/_/g, ' ')]), tz);
+    const cc = status.country || options.zone_countries[tz] || 'US';
+    fill($(ccSel), Object.entries(options.countries).sort((a, b) => a[1].localeCompare(b[1])), cc);
+    $(tzSel).onchange = () => { const c = options.zone_countries[$(tzSel).value]; if (c) $(ccSel).value = c; };
+    $(nameSel).value = status.hostname || 'marquee';
+  }
+
+  // ---- wiring
+  $$('[data-go]').forEach((b) => b.onclick = () => { error(''); show(b.dataset.go); });
+  $('#other').onclick = () => choose('', true, true);
+  $('#peek').onclick = () => { const p = $('#pw'); p.type = p.type === 'password' ? 'text' : 'password';
+    $('#peek').textContent = p.type === 'password' ? 'Show' : 'Hide'; };
+  $('#rescan').onclick = async () => {
+    const b = $('#rescan'); b.disabled = true; b.textContent = 'Looking…';
+    try { status.networks = (await api('/api/rescan', {})).networks; renderNets(); }
+    catch (e) { error(e.message); }
+    b.disabled = false; b.textContent = 'Look again';
+  };
+  $('#pw-next').onclick = () => {
+    if (!$('#manual').hidden) {
+      pick.ssid = $('#ssid').value.trim();
+      pick.hidden = $('#hidden').checked;
+      if (!pick.ssid) { error('Type the name of your Wi-Fi network.'); return; }
+    }
+    pick.password = $('#pw').value;
+    if (pick.password && (pick.password.length < 8 || pick.password.length > 63)) {
+      error('Wi-Fi passwords are 8 to 63 characters.'); return;
+    }
+    if (!$('#pw-box').hidden && !pick.password && $('#manual').hidden) {
+      error('Enter the Wi-Fi password.'); return;
+    }
+    error(''); finish();
+  };
+  $('#pw').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('#pw-next').click(); });
+  $('#name').oninput = setOpenUrl;
+  $('#connect').onclick = async () => {
+    const b = $('#connect'); b.disabled = true; error('');
+    try {
+      await api('/api/settings', { hostname: slug($('#name').value) || 'marquee', timezone: $('#tz').value,
+        country: $('#cc').value, ssid: pick.ssid, password: pick.password, hidden: pick.hidden });
+      setOpenUrl(); show('s-connecting');
+    } catch (e) { error(e.message); }
+    b.disabled = false;
+  };
+
+  // Online: first-run settings / change settings
+  $('#save').onclick = async () => {
+    const b = $('#save'); b.disabled = true; error('');
+    try {
+      const r = await api('/api/settings', { hostname: slug($('#name2').value) || 'marquee',
+        timezone: $('#tz2').value, country: $('#cc2').value });
+      location.href = appUrl(r.hostname);
+    } catch (e) { error(e.message); b.disabled = false; }
+  };
+  $('#change-wifi').onclick = () => {
+    $('#leave-li').textContent = 'Marquee will switch networks. If this phone reaches it over Wi-Fi, the page will stop responding for a moment.'; fillSettings('#name', '#tz', '#cc'); show('s-network'); renderNets(); $('#rescan').click(); };
+  $('#forget').onclick = async () => {
+    if (!confirm('Marquee will forget its Wi-Fi network and open the Marquee-Setup network again. If it is only on Wi-Fi, this page will stop working. Continue?')) return;
+    try { await api('/api/forget-wifi', {}); error('Wi-Fi forgotten. Join the Marquee-Setup network to set it up again.'); }
+    catch (e) { error(e.message); }
+  };
+  function appUrl() {
+    const h = location.hostname || status.online_ip;
+    return 'http://' + h + ':' + (status.app_port || 8070) + '/';
+  }
+
+  async function load() {
+    try {
+      [status, options] = await Promise.all([api('/api/status'), options ? options : api('/api/options')]);
+    } catch (e) { error('Marquee is starting up… this page will refresh.'); setTimeout(load, 3000); return; }
+    $('#ver').textContent = 'Light show server · ' + (status.version || '');
+    error(status.last_error);
+    if (status.mode === 'ap' || status.mode === 'connecting') {
+      fillSettings('#name', '#tz', '#cc');
+      renderNets();
+      show(status.last_error ? 's-network' : 's-welcome');
+    } else {
+      fillSettings('#name2', '#tz2', '#cc2');
+      $('#on-via').textContent = status.online_kind === 'ethernet' ? 'Ethernet cable'
+        : 'Wi-Fi' + (status.wifi_ssid ? ' (' + status.wifi_ssid + ')' : '');
+      $('#on-ip').textContent = status.online_ip || location.hostname;
+      $('#open').href = appUrl();
+      $('#open').hidden = !status.configured;
+      $('#save').textContent = status.configured ? 'Save changes' : 'Save and open Marquee';
+      $('#on-title').textContent = status.configured ? 'Marquee settings' : 'Marquee is online';
+      $('#on-sub').textContent = status.configured ? 'Change the name, time zone or Wi-Fi.' : 'Check these settings, then open Marquee.';
+      $('#wifi-now').textContent = status.wifi_ssid ? 'Saved network: ' + status.wifi_ssid : 'No Wi-Fi network saved.';
+      show('s-online');
+    }
+  }
+  load();
+})();
+</script>
+</body>
+</html>

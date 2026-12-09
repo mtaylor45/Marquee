@@ -4,3 +4,5 @@ web/build
 web/.svelte-kit
 **/__pycache__
 .git
+image/out
+image/.cache
