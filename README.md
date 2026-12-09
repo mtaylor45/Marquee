@@ -68,6 +68,7 @@ Marquee's core is built around that:
 | **Music** | With Music Assistant connected, the song plays on any speaker it controls. The lights lock to that speaker, follow pause, seek and stop, and correct for its measured delay (`docs/show-mode.md`). Songs come from `<project>/audio/`, which can be a read-only mount of your whole library (`docs/music-library.md`). |
 | **Yard** | A 3D view of the house and every light, animated live. |
 | **Home Assistant** | A custom integration (HACS-style) with a media player, playlist and sequence selects, a show-mode switch, master brightness, sensors and an emergency stop (`ha-integration/`). |
+| **About and updates** | The running version and build, a check for new commits on GitHub, and an **Update** button that pulls, rebuilds and restarts Marquee from the web app (native installs with the update service). |
 | **AI and MCP** | An MCP endpoint at `/mcp` lets an LLM read the layout and analysis, add effects, apply scenes and check what each light will do. Locked effects are never touched. |
 | **Interop** | Import and export `.xsq`. Import xLights layouts and networks, and `.xtiming` timing tracks. Render to FSEQ v1/v2 for pixel controllers. |
 | **Plugins** | Out-of-process drivers over JSON-RPC (Rust, Python and TypeScript SDKs). Bundled: Caséta LEAP, Home Assistant entities and LiteTunes (`docs/plugin-sdk.md`). |
@@ -193,14 +194,16 @@ python3 -m venv .venv-worker && .venv-worker/bin/pip install './worker[audio]'
 .venv-worker/bin/pip install pylutron-caseta   # only for Lutron Caséta (see below)
 exit
 
-# 3. Run both as services.
-sudo cp /opt/marquee/src/deploy/systemd/marquee*.service /etc/systemd/system/
+# 3. Run both as services, plus the update service the About page uses.
+#    (Name the files: your shell may not be allowed to list /opt/marquee.)
+sudo cp /opt/marquee/src/deploy/systemd/{marquee.service,marquee-worker.service,marquee-update.service,marquee-update.path} /etc/systemd/system/
 sudo systemctl daemon-reload
-sudo systemctl enable --now marquee marquee-worker
+sudo systemctl enable --now marquee marquee-worker marquee-update.path
 curl -s http://localhost:8070/api/health
 ```
 
-`deploy/systemd/` has example units for the server and the worker. They are
+`deploy/systemd/` has example units for the server, the worker and updates
+(see [Updating](#updating)). They are
 a starting point; check the paths against your host. The Caséta plugin runs
 with `python3` by default. If you installed `pylutron-caseta` into the venv
 as above, point the plugin at it in the project's `settings.json`:
@@ -214,8 +217,38 @@ add `MARQUEE_TOKEN` (see [Configure](#configure)). Logs:
 
 ### Updating
 
-Updates are a pull, a rebuild and a restart. Your project folder is not
-touched.
+An update is a pull, a rebuild and a restart; your project folder is not
+touched. `scripts/update.sh` does the pull and rebuild (the server, the web
+app, and the worker when it changed), and `marquee-update.service` runs it
+and then restarts Marquee. Install the update service once:
+
+```sh
+sudo cp /opt/marquee/src/deploy/systemd/{marquee-update.service,marquee-update.path} /etc/systemd/system/
+sudo systemctl daemon-reload && sudo systemctl enable --now marquee-update.path
+```
+
+The server finds its checkout from its working directory, which
+`marquee.service` already sets, so an existing `marquee.service` works as is.
+
+Then either:
+
+* **From the web app:** **About** shows the running build and checks
+  GitHub for new commits. When there are some, press **Update**. The page
+  shows each step, Marquee restarts at the end and the page reloads on the
+  new version. It is refused while a show is playing.
+* **From a shell:** `sudo systemctl start marquee-update` does the same and
+  waits until it's done (`journalctl -u marquee-update` for the log).
+  `scripts/update.sh --check` only reports whether anything is new.
+
+How it works: the server runs as `marquee` and can't restart itself, so
+**Update** writes `<project>/update/request`. `marquee-update.path` sees the
+file and starts the service, which writes its progress to
+`<project>/update/status.json` and `update.log` for the page. A build that
+fails leaves the running version alone. The checkout must have no local
+changes to tracked files. If `cargo` or `npm` live somewhere a service can't
+see, set `PATH` in `/etc/marquee/update.env`.
+
+Without the update service, by hand:
 
 ```sh
 sudo -iu marquee
@@ -227,7 +260,8 @@ exit
 sudo systemctl restart marquee marquee-worker
 ```
 
-With Docker: `git pull && docker compose up -d --build` in `deploy/`.
+With Docker: `git pull && docker compose up -d --build` in `deploy/`. The
+About page shows the version there but doesn't offer **Update**.
 
 ## Configure
 
@@ -243,6 +277,7 @@ Every option is a command-line flag or an environment variable.
 | `MARQUEE_TOKEN` | `--token` | none | Bearer token required for the API. Home Assistant and MCP clients send it. Recommended whenever other people share the network. |
 | `MARQUEE_DRY_RUN` | `--dry-run` | off | Log output instead of driving real devices |
 | `MARQUEE_DRIVERS` | | `./drivers` | Where the bundled plugins live |
+| `MARQUEE_SRC` | | working directory | The git checkout Marquee was built from, for the About page's update check |
 | `MARQUEE_CATALOG` | | none | An extra catalog folder (ecosystems, models, scene collections) shared by several projects |
 | `RUST_LOG` | | | Log level, e.g. `info` or `marquee_server=debug` |
 | `TZ` | | host | Time zone for the schedule |
@@ -359,7 +394,8 @@ The Show page's checklist tracks these steps.
 | `worker/` | Python analysis worker and auto-sequencer |
 | `web/` | SvelteKit web app (installable as a PWA) |
 | `ha-integration/` | HACS custom integration |
-| `deploy/` | Dockerfiles, Compose, Swarm stack, Nginx, systemd units, udev |
+| `deploy/` | Dockerfiles, Compose, Swarm stack, Nginx, systemd units (server, worker, updates), udev |
+| `scripts/` | `update.sh` (pull and rebuild), `e2e.sh` |
 | `docs/` | Architecture, devices, latency, file formats, deployment, roadmap, scenes, UX review |
 
 ## Tests

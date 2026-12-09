@@ -19,6 +19,7 @@
     ['/yard', 'Yard'],
     ['/calibrate', 'Calibrate'],
     ['/settings', 'Settings'],
+    ['/about', 'About'],
   ];
 
   onMount(async () => {

@@ -12,6 +12,8 @@ WorkingDirectory=/opt/marquee/src
 Environment=MARQUEE_PROJECT=/var/lib/marquee/project
 Environment=MARQUEE_WEB=/opt/marquee/src/web/build
 Environment=MARQUEE_DRIVERS=/opt/marquee/src/drivers
+# The checkout, for the About page's update check.
+Environment=MARQUEE_SRC=/opt/marquee/src
 Environment=MARQUEE_LISTEN=0.0.0.0:8070
 Environment=RUST_LOG=info
 # Optional: EnvironmentFile=/etc/marquee/marquee.env  (MARQUEE_TOKEN=...)

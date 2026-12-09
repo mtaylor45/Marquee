@@ -1017,3 +1017,26 @@ async fn calibration_can_be_reset() {
     let (code, _) = call(&app, "DELETE", "/api/calibrate/speakers/kitchen", None).await;
     assert_eq!(code, StatusCode::NOT_FOUND);
 }
+
+#[tokio::test]
+async fn about_reports_the_build_and_refuses_updates_without_the_service() {
+    let (app, p, _d) = setup(None);
+    let (st, body) = call(&app, "GET", "/api/about", None).await;
+    assert_eq!(st, StatusCode::OK);
+    let v: Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(v["version"], env!("CARGO_PKG_VERSION"));
+    assert!(v["commit"].as_str().is_some_and(|c| !c.is_empty()));
+    let (_, body) = call(&app, "GET", "/api/health", None).await;
+    let h: Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(h["commit"], v["commit"]);
+    let (_, body) = call(&app, "GET", "/api/about/update", None).await;
+    let u: Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(u["state"], "idle");
+    // Tests run from the crate folder, which isn't a checkout with the
+    // update service, so the request is refused and nothing is written.
+    if v["self_update"] == false {
+        let (st, _) = call(&app, "POST", "/api/about/update", None).await;
+        assert_eq!(st, StatusCode::CONFLICT);
+        assert!(!p.root.join("update").join("request").exists());
+    }
+}
