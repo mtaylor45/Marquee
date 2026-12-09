@@ -102,6 +102,27 @@ Effects a scene wrote carry an optional `scene` field:
 It is a record only. The inspector shows it ("From scene: …"), and nothing
 reads it to render. Older Marquee versions ignore it.
 
+## Your own scenes
+
+The **Scenes** page (`/scenes`) creates, edits, duplicates and deletes your
+own scenes. They are saved in the project as
+`<project>/catalog/themes/my-scenes.json` (collection *My scenes*), which is
+made the first time you save one and removed when its last scene is
+deleted.
+
+* Built-in scenes, and scenes from `$MARQUEE_CATALOG`, are read-only.
+  *Duplicate and edit* copies one into *My scenes* with its colours, looks
+  and role palettes.
+* Any collection under `<project>/catalog/themes/` can be edited from the
+  page, including files you dropped there by hand.
+* Every save goes through the same checks as a hand-written file (below),
+  so a scene that saves is one the generator and the editor can use.
+  Flashing effects are refused.
+* Deleting a scene never changes a sequence: effects are copied into the
+  sequence when a scene is applied, and the scene name on them is only a
+  record. The page lists the sequences that used a scene before you
+  confirm.
+
 ## Adding or changing a collection
 
 Collections load from, later overriding earlier by `id`:
@@ -191,6 +212,11 @@ UPDATE_FIXTURES=1 cargo test -p marquee-render worker_style_fixture
 | `GET /api/themes/:id` | One collection (404 if unknown) |
 | `GET /api/themes/recommend?title=` | Scenes whose song hints match a title (a list, empty when none match) |
 | `POST /api/themes/apply` | Body: `{sequence, scene: "theme:scene", mode: "palette"\|"full", scope, targets?, replace_locked?}`. Scope is `{kind: "effect", effect}`, `{kind: "section", index}`, `{kind: "range", start_ms, end_ms}` or `{kind: "sequence"}`. Returns `{sequence, summary}`; saves nothing. |
+| `DELETE /api/themes/:id` | Delete a project collection (403 for built-in ones) |
+| `POST /api/themes/:id/scenes` | Body: a scene (`{name, mood, description, choreography, colors: [{name, hex}], extra_colors, unlit, motion, brightness, roles, looks, notes}`; colours as hexes). Creates `my-scenes` on first use. Returns `{key}` (`theme:scene`). 403 for read-only collections, 400 with the reason when the scene fails the checks. |
+| `PUT /api/themes/:id/scenes/:scene` | Replace a scene in a project collection. Same body. |
+| `DELETE /api/themes/:id/scenes/:scene` | Delete it. Returns `{deleted, collection_removed}`. |
+| `GET /api/themes/:id/scenes/:scene/usage` | `{sequences}` whose effects came from that scene |
 | `POST /api/analyze` | Accepts `scene` and `scene_mode` (`palette` or `full`) alongside the song. `scene` and `palette` together are an error. |
 
 MCP tools: `list_themes`, `get_scene {scene}`, and `apply_scene {sequence,

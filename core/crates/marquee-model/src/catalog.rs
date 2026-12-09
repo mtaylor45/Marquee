@@ -404,13 +404,7 @@ impl Catalog {
         let rate = mode
             .max_rate_hz
             .unwrap_or_else(|| mode.tier.default_rate_hz());
-        let latency = mode.latency_ms.unwrap_or(match mode.tier {
-            Tier::T0 => 5.0,
-            Tier::T1 => 40.0,
-            Tier::T2 => 50.0,
-            Tier::T3 => 400.0,
-            Tier::T4 => 1000.0,
-        });
+        let latency = estimated_latency_ms(mode.tier, mode.latency_ms);
         let mut timing = TimingProfile::estimate(rate, latency);
         if matches!(mode.tier, Tier::T3 | Tier::T4)
             && caps
@@ -465,6 +459,17 @@ fn io(e: std::io::Error) -> ModelError {
         what: "catalog file",
         why: e.to_string(),
     }
+}
+
+/// Starting latency before calibration: the mode's figure, else a tier default.
+pub fn estimated_latency_ms(tier: Tier, mode_latency: Option<f32>) -> f32 {
+    mode_latency.unwrap_or(match tier {
+        Tier::T0 => 5.0,
+        Tier::T1 => 40.0,
+        Tier::T2 => 50.0,
+        Tier::T3 => 400.0,
+        Tier::T4 => 1000.0,
+    })
 }
 
 #[cfg(test)]

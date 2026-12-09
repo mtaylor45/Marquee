@@ -44,7 +44,7 @@
       <button class="small" onclick={load}>Try again</button>
     </div>
   {:else if !themes.length}
-    <p class="muted">No theme collections are installed.</p>
+    <p class="muted">No theme collections are installed. <a href="/scenes">Create a scene</a>.</p>
   {:else}
     <div class="bar">
       <label>Theme
@@ -67,7 +67,7 @@
               <button class="card" class:on aria-pressed={on} onclick={() => onselect(s, theme!)}>
                 <span class="top">
                   <strong>{s.name}</strong>
-                  {#if theme?.source === 'builtin'}<span class="badge">Built-in</span>{/if}
+                  <span class="badge">{theme?.source === 'builtin' ? 'Built-in' : theme?.source === 'project' ? 'Yours' : 'Shared'}</span>
                   {#if on}<span class="badge sel">Selected</span>{/if}
                 </span>
                 <span class="swatches" role="img" aria-label="Colours: {s.palette.map((c) => `${c.name} ${c.hex}`).join(', ')}">

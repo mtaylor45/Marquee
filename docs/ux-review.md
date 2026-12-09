@@ -65,6 +65,25 @@ rest are proposals, roughly in order of value for the effort.
 - **Settings.** Pick the scheduled-show speaker from a list, and fill the
   location from the device (*Use this device's location*).
 
+## Follow-up: create, read, update and delete everywhere
+
+Every list a person builds in the UI can now be created, opened, changed,
+saved and deleted from the UI:
+
+| Thing | Create | Change | Delete |
+|---|---|---|---|
+| Sequences | Generate, import, or *Start from scratch* (`POST /api/sequences`) | Editor; *More → Rename* (`POST …/rename`, updates playlists); *Duplicate* | *More → Delete* (`DELETE /api/sequences/:name`); takes it out of playlists, refused while it is playing |
+| Layers in a sequence | *Add layer* | Click the layer name: name, blend, opacity, move up or down | *Delete layer* (asks first when it has effects) |
+| Effects | *Add* on a layer, scenes | Inspector, drag | *Delete effect* |
+| Scenes | *Scenes → New scene*, *Duplicate* | *Edit* (your own scenes only; built-in ones are copied first) | *Delete*, after showing which sequences used it |
+| Devices | *Add a light* | *Edit* (name, address), mode, enable | *Remove* |
+| Light and speaker delays | Calibrate | Measure again | *Saved measurements → Reset to estimate / Forget* |
+| Playlists, time slots | Schedule | Schedule | *Remove* |
+| Song analysis | Generate | — | *Clear* on a finished job |
+
+Not covered: layout groups have no editor (they come from imports), and
+Settings is one record that is changed, not deleted.
+
 ## Further suggestions
 
 ### High value
@@ -84,8 +103,9 @@ rest are proposals, roughly in order of value for the effort.
    fixture filter would help large yards.
 5. **Play the working copy** from the editor without saving: the engine
    already renders from a `Sequence`.
-6. **Manage sequences:** rename, duplicate and delete, and show song, length
-   and last-edited time in the list. This needs list metadata from the API.
+6. **Manage sequences:** *done in the follow-up below* (rename, duplicate,
+   delete, start from scratch). Still open: show song, length and
+   last-edited time in the list, which needs list metadata from the API.
 
 ### Medium
 

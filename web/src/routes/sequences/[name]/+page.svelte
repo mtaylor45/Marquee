@@ -199,6 +199,30 @@
     dirty = true;
   }
 
+  // Layer settings: rename, blend, opacity, reorder, delete.
+  let layerSel = $state<number | null>(null);
+  const layerObj = $derived(layerSel !== null && seq ? seq.layers[layerSel] ?? null : null);
+  const BLENDS = ['normal', 'add', 'max', 'multiply', 'mask'];
+  function openLayer(li: number) { selected = null; layerSel = layerSel === li ? null : li; }
+  function moveLayer(li: number, d: -1 | 1) {
+    const to = li + d;
+    if (to < 0 || to >= seq.layers.length) return;
+    const [l] = seq.layers.splice(li, 1);
+    seq.layers.splice(to, 0, l);
+    layerSel = to;
+    selected = null;
+    dirty = true;
+  }
+  function deleteLayer(li: number) {
+    const l = seq.layers[li];
+    if (seq.layers.length === 1) { status = 'A sequence needs at least one layer.'; return; }
+    if (l.effects.length && !confirm(`Delete “${l.name}” and its ${l.effects.length} effect${l.effects.length === 1 ? '' : 's'}?`)) return;
+    seq.layers.splice(li, 1);
+    layerSel = null;
+    selected = null;
+    dirty = true;
+  }
+
   function removeSelected() {
     if (!selected) return;
     seq.layers[selected.layer].effects.splice(selected.idx, 1);
@@ -341,7 +365,7 @@
       {#each seq.timing_tracks as t}<div class="rowname track">{t.name}</div>{/each}
       {#each seq.layers as l, li}
         <div class="rowname layer">
-          <span>{l.name}{l.generated ? ' (generated)' : ''}</span>
+          <button class="layer-name" class:on={layerSel === li} onclick={() => openLayer(li)} aria-label="Layer settings for {l.name}" title="Layer settings">{l.name}{l.generated ? ' (generated)' : ''}</button>
           <button class="small" onclick={() => addEffect(li)} aria-label="Add effect to {l.name}">Add</button>
         </div>
       {/each}
@@ -397,6 +421,23 @@
     </div>
   </div>
 
+  {#if layerObj && !sel}
+    <aside class="inspector" aria-label="Layer settings">
+      <h2>Layer settings <span class="muted">{layerObj.effects.length} effect{layerObj.effects.length === 1 ? '' : 's'}</span></h2>
+      <div class="grid">
+        <label>Name <input bind:value={layerObj.name} oninput={() => (dirty = true)} /></label>
+        <label>Blend <select bind:value={layerObj.blend} onchange={() => (dirty = true)}>{#each BLENDS as b}<option>{b}</option>{/each}</select></label>
+        <label>Opacity <input type="range" min="0" max="1" step="0.05" bind:value={layerObj.opacity} oninput={() => (dirty = true)} /> <span class="muted">{Math.round(layerObj.opacity * 100)}%</span></label>
+      </div>
+      <div class="inspector-actions">
+        <button onclick={() => moveLayer(layerSel!, -1)} disabled={layerSel === 0}>Move up</button>
+        <button onclick={() => moveLayer(layerSel!, 1)} disabled={layerSel === seq.layers.length - 1}>Move down</button>
+        <button class="danger" onclick={() => deleteLayer(layerSel!)} disabled={seq.layers.length === 1}>Delete layer</button>
+        <button onclick={() => (layerSel = null)}>Close</button>
+      </div>
+    </aside>
+  {/if}
+
   {#if sel}
     <aside class="inspector" aria-label="Effect settings">
       <h2>{sel.type} <span class="muted">{sel.id}{sel.locked ? ', locked' : ''}{sel.generated_by ? `, from ${sel.generated_by}` : ''}</span></h2>
@@ -436,7 +477,7 @@
         <h2 id="scene-library-h">Scene library</h2>
         <button class="small" onclick={() => { scenePanel = false; pending = null; }}>Close</button>
       </div>
-      <p class="muted">Pick a scene, choose where it goes, then apply. Browsing and applying only change this editor; nothing plays on the lights and nothing is saved until you press Save changes.</p>
+      <p class="muted"><a href="/scenes">Create or edit your own scenes</a>. Pick a scene, choose where it goes, then apply. Browsing and applying only change this editor; nothing plays on the lights and nothing is saved until you press Save changes.</p>
 
       <ScenePicker selected={sceneKey} bind:themes={sceneThemes} onselect={(s) => { sceneKey = s.key; pending = null; }} />
 
@@ -555,6 +596,9 @@
   .scope-range { position: absolute; top: 0; bottom: 0; background: color-mix(in srgb, var(--bulb) 14%, transparent); border-left: 2px dashed var(--bulb); border-right: 2px dashed var(--bulb); pointer-events: none; }
   .provenance { font-size: .85rem; margin: 0 0 .75rem; }
   .inspector-actions { display: flex; gap: .5rem; flex-wrap: wrap; }
+  .layer-name { background: none; border: none; padding: 0; min-height: 0; color: inherit; font: inherit; text-align: left; overflow: hidden; text-overflow: ellipsis; cursor: pointer; text-decoration: underline dotted; }
+  .layer-name.on { color: var(--bulb); }
+  .danger { color: var(--danger); border-color: var(--danger); }
   .scenes { margin-top: 1rem; background: var(--panel); border-radius: var(--r-lg); padding: 1rem; }
   .scenes-head { display: flex; justify-content: space-between; align-items: center; }
   .scenes h2 { margin: 0; }

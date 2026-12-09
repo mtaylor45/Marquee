@@ -1,0 +1,13 @@
+# Example unit for the song-analysis worker (see README, "Native install").
+[Unit]
+Description=Marquee analysis worker
+After=marquee.service
+
+[Service]
+User=marquee
+WorkingDirectory=/opt/marquee/src
+ExecStart=/opt/marquee/src/.venv-worker/bin/marquee-worker watch --project /var/lib/marquee/project
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target

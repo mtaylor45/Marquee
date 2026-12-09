@@ -13,6 +13,7 @@
   const nav = [
     ['/', 'Show'],
     ['/sequences', 'Sequences'],
+    ['/scenes', 'Scenes'],
     ['/schedule', 'Schedule'],
     ['/devices', 'Devices'],
     ['/yard', 'Yard'],

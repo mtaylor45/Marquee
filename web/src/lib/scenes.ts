@@ -8,10 +8,14 @@ export type Scene = {
   description: string; choreography: string; palette: Color[]; unlit: string[];
   motion: number; brightness: Record<string, number>; roles: Record<string, Color[]>;
   applications: string[]; notes: string[];
+  looks?: { calm: Look; lift: Look; sparkle?: Look | null };
 };
+export type Look = { type: string; params?: Record<string, unknown>; colors?: string[] };
 export type Theme = {
   id: string; name: string; version: number; description: string; source: string;
   categories: { id: string; name: string }[]; scenes: Scene[];
+  /** Every colour in the collection, by id. */
+  colors?: Record<string, { name: string; hex: string }>;
 };
 export type Summary = {
   recolored: number; restyled: number; removed: number; clipped: number;

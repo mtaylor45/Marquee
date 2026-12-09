@@ -1,0 +1,22 @@
+# Example unit for a native install (see README, "Native install").
+# Paths match that guide: code in /opt/marquee/src, project in
+# /var/lib/marquee/project, running as the `marquee` user.
+[Unit]
+Description=Marquee show server
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=marquee
+WorkingDirectory=/opt/marquee/src
+Environment=MARQUEE_PROJECT=/var/lib/marquee/project
+Environment=MARQUEE_WEB=/opt/marquee/src/web/build
+Environment=MARQUEE_DRIVERS=/opt/marquee/src/drivers
+Environment=MARQUEE_LISTEN=0.0.0.0:8070
+Environment=RUST_LOG=info
+# Optional: EnvironmentFile=/etc/marquee/marquee.env  (MARQUEE_TOKEN=...)
+ExecStart=/opt/marquee/src/target/release/marquee serve
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target
