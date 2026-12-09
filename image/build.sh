@@ -35,7 +35,7 @@ log() { printf '\n\033[1;35m==> %s\033[0m\n' "$*"; }
 die() { printf '\033[1;31merror:\033[0m %s\n' "$*" >&2; exit 1; }
 
 [[ $EUID -eq 0 ]] || die "run as root (loop devices and chroot need it)"
-for c in xz curl losetup e2fsck resize2fs growpart sha256sum chroot; do
+for c in xz curl losetup partx e2fsck resize2fs growpart sha256sum chroot; do
   command -v "$c" >/dev/null || die "missing tool: $c"
 done
 if [[ "$(uname -m)" != "aarch64" && ! -e /proc/sys/fs/binfmt_misc/qemu-aarch64 ]]; then
@@ -46,7 +46,8 @@ mkdir -p "$OUT" "$HERE/.cache"
 WORK="$(mktemp -d "$OUT/work.XXXX")"
 ROOT="$WORK/root"
 IMG="$WORK/marquee.img"
-LOOP=""
+BOOT_DEV=""
+ROOT_DEV=""
 
 cleanup() {
   set +e
@@ -54,7 +55,8 @@ cleanup() {
     mountpoint -q "$ROOT/$m" && umount -l "$ROOT/$m"
   done
   mountpoint -q "$ROOT" && umount -l "$ROOT"
-  [[ -n "$LOOP" ]] && losetup -d "$LOOP"
+  [[ -n "$BOOT_DEV" ]] && losetup -d "$BOOT_DEV"
+  [[ -n "$ROOT_DEV" ]] && losetup -d "$ROOT_DEV"
   rm -rf "$WORK"
 }
 trap cleanup EXIT
@@ -85,16 +87,32 @@ log "Unpacking and growing the root partition by ${EXTRA_MB} MiB"
 xz -dc -T0 "$BASE" > "$IMG"
 truncate -s "+${EXTRA_MB}M" "$IMG"
 growpart "$IMG" 2
-LOOP="$(losetup -fP --show "$IMG")"
-udevadm settle 2>/dev/null || sleep 1
-e2fsck -pf "${LOOP}p2" || [[ $? -le 1 ]]
-resize2fs "${LOOP}p2"
+# One loop device per partition, by offset: works in containers and CI
+# runners where partition nodes (/dev/loopNpM) never appear.
+part_loop() {
+  local start sectors
+  read -r start sectors < <(partx -g -o START,SECTORS -n "$1" "$IMG")
+  losetup -f --show -o $((start * 512)) --sizelimit $((sectors * 512)) "$IMG"
+}
+BOOT_DEV="$(part_loop 1)"
+ROOT_DEV="$(part_loop 2)"
+e2fsck -pf "$ROOT_DEV" || [[ $? -le 1 ]]
+resize2fs "$ROOT_DEV"
 
 # 3. Mount and chroot ---------------------------------------------------------
 log "Mounting"
 mkdir -p "$ROOT"
-mount "${LOOP}p2" "$ROOT"
-mount "${LOOP}p1" "$ROOT/boot/firmware"
+mount "$ROOT_DEV" "$ROOT"
+mkdir -p "$ROOT/boot/firmware"
+# Without vfat in the kernel (some containers), copy the boot partition in
+# and out with mtools instead.
+BOOT_MTOOLS=""
+export MTOOLS_SKIP_CHECK=1
+if ! mount "$BOOT_DEV" "$ROOT/boot/firmware" 2>/dev/null; then
+  command -v mcopy >/dev/null || die "can't mount the FAT boot partition; install mtools"
+  BOOT_MTOOLS=1
+  mcopy -s -p -n -i "$BOOT_DEV" '::/*' "$ROOT/boot/firmware/"
+fi
 mount --bind /dev "$ROOT/dev"
 mount --bind /dev/pts "$ROOT/dev/pts"
 mount -t proc proc "$ROOT/proc"
@@ -127,11 +145,19 @@ if [[ -n "$RESOLV_BACKUP" ]]; then ln -s "$RESOLV_BACKUP" "$ROOT/etc/resolv.conf
 
 # 4. Finish -------------------------------------------------------------------
 log "Unmounting"
-for m in boot/firmware dev/pts dev proc sys run; do umount "$ROOT/$m"; done
+if [[ -n "$BOOT_MTOOLS" ]]; then
+  mdel -i "$BOOT_DEV" '::/*' 2>/dev/null || true
+  mdeltree -i "$BOOT_DEV" '::/overlays' '::/current' '::/new' 2>/dev/null || true
+  mcopy -s -p -o -i "$BOOT_DEV" "$ROOT"/boot/firmware/* '::/'
+  find "$ROOT/boot/firmware" -mindepth 1 -delete
+else
+  umount "$ROOT/boot/firmware"
+fi
+for m in dev/pts dev proc sys run; do umount "$ROOT/$m"; done
 umount "$ROOT"
-e2fsck -pf "${LOOP}p2" || [[ $? -le 1 ]]
-if command -v zerofree >/dev/null; then zerofree "${LOOP}p2"; fi
-losetup -d "$LOOP"; LOOP=""
+e2fsck -pf "$ROOT_DEV" || [[ $? -le 1 ]]
+if command -v zerofree >/dev/null; then zerofree "$ROOT_DEV"; fi
+losetup -d "$BOOT_DEV" "$ROOT_DEV"; BOOT_DEV=""; ROOT_DEV=""
 
 NAME="${IMAGE_BASENAME}-${VERSION}"
 log "Compressing $NAME.img.xz"

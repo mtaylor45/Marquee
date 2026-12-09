@@ -4,14 +4,20 @@
 # the setup service. Marquee itself is already in /opt/marquee.
 set -euxo pipefail
 export DEBIAN_FRONTEND=noninteractive
+# flash-kernel can't read the board model in a chroot. Its "pi" method is the
+# same for every Pi (all device trees and overlays go to /boot/firmware), so
+# any model will do.
+export FK_MACHINE="Raspberry Pi 4 Model B"
 
 # Nothing may start services inside the chroot.
 printf '#!/bin/sh\nexit 101\n' > /usr/sbin/policy-rc.d
 chmod +x /usr/sbin/policy-rc.d
 
+# command-not-found rebuilds its database on every update; not needed here.
+rm -f /etc/apt/apt.conf.d/50command-not-found
 apt-get update
 # Snaps make the first boot slow and Marquee doesn't use them.
-apt-get -y purge snapd lxd-installer || true
+apt-get -y purge snapd lxd-installer command-not-found || true
 apt-get -y upgrade
 apt-get -y install --no-install-recommends \
   network-manager dnsmasq-base wpasupplicant iw rfkill wireless-regdb \
@@ -61,7 +67,8 @@ sed -i '1a 127.0.1.1\tmarquee' /etc/hosts
 /opt/marquee/venv/bin/marquee-worker --help >/dev/null
 python3 -c 'import ast,sys; ast.parse(open("/opt/marquee/setup/marquee_setup.py").read())'
 # Byte-compile now so the first start on the Pi is quicker.
-/opt/marquee/venv/bin/python3 -m compileall -q /opt/marquee/venv /opt/marquee/sdk/python \
+# (pip already byte-compiled the venv.)
+/opt/marquee/venv/bin/python3 -m compileall -q /opt/marquee/sdk/python \
   /opt/marquee/drivers >/dev/null || true
 
 # --- Tidy up ------------------------------------------------------------------

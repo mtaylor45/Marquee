@@ -7,7 +7,7 @@ Raspberry Pi, plug it in. No Linux, Docker or networking knowledge needed.
 
 * A **Raspberry Pi 5 or 4** (2 GB of memory or more). A Pi 3B+ works for
   shows but is slow at turning songs into sequences.
-* A **micro SD card**, 16 GB or larger.
+* A **micro SD card**, 8 GB or larger (16 GB or more if you keep music on it).
 * The Pi's **power supply**.
 * A phone or laptop with Wi-Fi.
 
