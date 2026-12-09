@@ -116,13 +116,18 @@ pub fn router(state: AppState) -> Router {
             axum::routing::patch(update_device).delete(remove_device),
         )
         .route("/api/devices/:id/probe", post(probe_device))
+        .route("/api/about", get(about))
+        .route("/api/about/check", get(check_updates))
+        .route("/api/about/update", get(update_status).post(start_update))
         .route("/mcp", post(mcp))
         .route("/ws", get(ws))
         .layer(middleware::from_fn_with_state(state.clone(), auth));
     Router::new()
         .route(
             "/api/health",
-            get(|| async { Json(json!({"ok": true, "version": env!("CARGO_PKG_VERSION")})) }),
+            get(|| async {
+                Json(json!({"ok": true, "version": crate::updates::VERSION, "commit": crate::updates::COMMIT}))
+            }),
         )
         // Speakers can't send the API token; media links carry their own key.
         .route("/media/:key/:file", get(media))
@@ -375,6 +380,62 @@ async fn create_sequence(State(s): State<AppState>, Json(r): Json<NewSequence>) 
     });
     s.project.save_sequence(&name, &seq)?;
     Ok(Json(json!({"created": name})))
+}
+
+/// The running version and whether this install can update itself.
+async fn about(State(s): State<AppState>) -> Json<Value> {
+    Json(crate::updates::about(&s.project.root))
+}
+
+/// Fetch from the git remote and list what's new since this build.
+async fn check_updates() -> R<Json<Value>> {
+    let src = crate::updates::source_dir().ok_or_else(|| {
+        ApiError(
+            StatusCode::NOT_FOUND,
+            "Marquee isn't running from a git checkout, so there's nothing to compare with.".into(),
+        )
+    })?;
+    crate::updates::check(&src, crate::updates::COMMIT, true)
+        .await
+        .map(Json)
+        .map_err(|e| ApiError(StatusCode::BAD_GATEWAY, e))
+}
+
+async fn update_status(State(s): State<AppState>) -> Json<Value> {
+    Json(crate::updates::status(&s.project.root))
+}
+
+/// Ask the host's update service to pull, rebuild and restart.
+#[derive(Deserialize, Default)]
+struct UpdateRequest {
+    #[serde(default)]
+    force: bool,
+}
+
+async fn start_update(
+    State(s): State<AppState>,
+    body: Option<Json<UpdateRequest>>,
+) -> R<(StatusCode, Json<Value>)> {
+    let force = body.map(|b| b.0.force).unwrap_or_default();
+    let (ok, reason) = crate::updates::self_update(crate::updates::source_dir().as_deref());
+    if !ok {
+        return Err(ApiError(StatusCode::CONFLICT, reason.unwrap_or_default()));
+    }
+    if s.engine.snapshot().state == "playing" {
+        return Err(ApiError(
+            StatusCode::CONFLICT,
+            "A show is playing. Stop it first: updating restarts Marquee.".into(),
+        ));
+    }
+    let root = &s.project.root;
+    if crate::updates::busy(&crate::updates::status(root)) {
+        return Err(ApiError(
+            StatusCode::CONFLICT,
+            "An update is already running.".into(),
+        ));
+    }
+    crate::updates::request(root, force)?;
+    Ok((StatusCode::ACCEPTED, Json(crate::updates::status(root))))
 }
 
 fn not_playing(s: &AppState, name: &str) -> R<()> {

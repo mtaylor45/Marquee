@@ -1,0 +1,12 @@
+# Starts marquee-update.service when the web app leaves an update request.
+# The server can't restart itself (it runs as `marquee`, not root), so it
+# writes this file and systemd does the rest.
+[Unit]
+Description=Watch for Marquee update requests
+
+[Path]
+PathExists=/var/lib/marquee/project/update/request
+Unit=marquee-update.service
+
+[Install]
+WantedBy=multi-user.target

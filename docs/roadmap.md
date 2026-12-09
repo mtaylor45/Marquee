@@ -47,6 +47,14 @@ Legend: ✅ done in this repo · 🟡 partial · ⬜ not started
 ## Phase 5 — Parity
 * ⬜ 50+ effects, DMX/OFL moving heads, Art-Net/OPC/KiNET/ZCPP/serial, controller auto-config, matrix text/video
 
+## Operations
+* ✅ **About page** in the app menu: the running version and the git commit it was built from, and a check against the GitHub repository for new commits (`GET /api/about`, `/api/about/check`)
+* ✅ **Automated update**: `scripts/update.sh` pulls, rebuilds the server, web app and (when it changed) the worker; `marquee-update.service` runs it and restarts the services (`sudo systemctl start marquee-update`)
+* ✅ **Update button** on the About page when a new version is available: the server leaves a request, `marquee-update.path` starts the update, the page follows its progress and reloads on the new build. Refused while a show is playing.
+* ⬜ Update for Docker installs (pull new images instead of building); today the About page only reports the version there
+* ⬜ Roll back to the previous build when an update fails to start
+* ⬜ Optional automatic updates in a quiet window (e.g. 10:00 when no show is scheduled)
+
 ## Open questions (need your answers)
 1. ~~Govee models~~: H706C, H6004, H8066, H7052 (see `docs/my-yard.md`). All four support LAN control. Still open: do the H706C roofline and H7052 path lights support `razer` (per-segment streaming)? Use the probe to find out.
 2. Is LiteTunes bridged to home Wi-Fi or only on its own AP (10.10.10.254)? (lumitunes handles this; Marquee only needs the lumitunes URL)

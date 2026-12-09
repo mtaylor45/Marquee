@@ -1,0 +1,23 @@
+# Pulls, rebuilds and restarts Marquee (see README, "Updating").
+# Started by marquee-update.path when the About page asks for an update, or
+# by hand:  sudo systemctl start marquee-update
+# Paths match the native install in the README; change all of them together.
+[Unit]
+Description=Update Marquee (pull, rebuild, restart)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=marquee
+WorkingDirectory=/opt/marquee/src
+Environment=MARQUEE_SRC=/opt/marquee/src
+Environment=MARQUEE_PROJECT=/var/lib/marquee/project
+ExecStart=/opt/marquee/src/scripts/update.sh
+# Runs as root ("+"), only after a successful build: the script leaves
+# restart-needed when there is something new to run.
+ExecStartPost=+/bin/sh -c 'f=/var/lib/marquee/project/update/restart-needed; [ -e "$f" ] || exit 0; rm -f "$f"; systemctl restart marquee marquee-worker'
+TimeoutStartSec=1h
+# Building shouldn't starve a running show of CPU.
+Nice=10
+IOSchedulingClass=idle
