@@ -16,7 +16,6 @@
     ['/scenes', 'Scenes'],
     ['/schedule', 'Schedule'],
     ['/devices', 'Devices'],
-    ['/yard', 'Yard'],
     ['/calibrate', 'Calibrate'],
     ['/settings', 'Settings'],
     ['/about', 'About'],

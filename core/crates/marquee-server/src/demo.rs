@@ -173,6 +173,7 @@ pub fn write(p: &Project) -> anyhow::Result<()> {
         priority: 0,
         curfew: Some("22:30".into()),
         enabled: false,
+        player: None,
     }])?;
     Ok(())
 }

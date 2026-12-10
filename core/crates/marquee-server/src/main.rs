@@ -10,7 +10,7 @@ use tower_http::services::{ServeDir, ServeFile};
 use marquee_fseq::{Compression, Version};
 use marquee_render::{render_show, DegradeOptions};
 use marquee_server::{
-    api, demo, driver_factory, dry_run_factory, engine::Engine, ma, plugins::PluginManager,
+    api, demo, driver_factory, dry_run_factory, engine::Engine, plugins::PluginManager,
     project::Project, showrunner,
 };
 
@@ -122,21 +122,20 @@ async fn main() -> anyhow::Result<()> {
             } else {
                 driver_factory(project.clone(), plugins.clone())
             });
-            let ma_cfg = project.settings()?.music_assistant;
-            let ma_client = ma_cfg
-                .as_ref()
-                .map(|m| ma::MaClient::spawn(m.url.clone(), m.token.clone(), m.player_id.clone()));
             let show = marquee_server::showmode::ShowMode::new(
                 project.clone(),
                 engine.clone(),
-                ma_client,
-                ma_cfg.map(|m| m.url).unwrap_or_default(),
+                None,
+                String::new(),
                 listen.port(),
             );
+            show.configure(project.settings()?.music_assistant.as_ref());
+            let scheduler = showrunner::Scheduler::new();
             tokio::spawn(showrunner::run(
                 project.clone(),
                 engine.clone(),
                 show.clone(),
+                scheduler.clone(),
             ));
             let state = api::AppState {
                 project,
@@ -144,6 +143,7 @@ async fn main() -> anyhow::Result<()> {
                 token: token.filter(|t| !t.is_empty()),
                 plugins,
                 show,
+                scheduler,
             };
             let index = web.join("index.html");
             let app = api::router(state)

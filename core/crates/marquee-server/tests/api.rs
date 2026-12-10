@@ -23,6 +23,7 @@ fn setup(token: Option<&str>) -> (axum::Router, Project, tempdir::Dir) {
         project: p.clone(),
         engine,
         token: token.map(String::from),
+        scheduler: marquee_server::showrunner::Scheduler::new(),
     };
     (api::router(state), p, dir)
 }
