@@ -147,6 +147,7 @@ async fn show_mode_follows_music_assistant() {
         token: None,
         plugins: PluginManager::new(p.clone()),
         show,
+        scheduler: marquee_server::showrunner::Scheduler::new(),
     };
     tokio::spawn(async move { axum::serve(l, api::router(state)).await.unwrap() });
     for _ in 0..50 {

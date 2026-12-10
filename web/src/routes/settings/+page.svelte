@@ -33,7 +33,11 @@
     const body = { ...s, public_url: s.public_url || null, music_assistant: ma.url ? { url: ma.url, token: ma.token, player_id: ma.player_id || null } : null };
     try {
       await api('/api/settings', { method: 'PUT', json: body });
-      msg = 'Saved. Restart Marquee to connect to a changed Music Assistant address.';
+      msg = 'Saved.';
+      // A new address connects right away; list its speakers once it has.
+      setTimeout(async () => {
+        players = (await api('/api/music/players').catch(() => ({ players: [] }))).players ?? [];
+      }, 1500);
     } catch (e) { msg = `Not saved: ${(e as Error).message}`; }
   }
 </script>
@@ -47,7 +51,7 @@
       <label>Address <input bind:value={ma.url} placeholder="ws://music-assistant.local:8095/ws" /></label>
       <label>Long-lived token <input type="password" bind:value={ma.token} autocomplete="off" placeholder="From Music Assistant settings → Security" /></label>
       {#if players.length}
-        <label>Speaker for scheduled shows
+        <label>Default speaker
           <select bind:value={ma.player_id}>
             <option value="">None (lights only)</option>
             {#each players as p}<option value={p.player_id}>{p.name ?? p.player_id}</option>{/each}
@@ -55,9 +59,10 @@
           </select>
         </label>
       {:else}
-        <label>Speaker for scheduled shows <input bind:value={ma.player_id} placeholder="Music Assistant player id (optional)" /></label>
-        {#if ma.url}<p class="muted">Save and restart to list your speakers here.</p>{/if}
+        <label>Default speaker <input bind:value={ma.player_id} placeholder="Music Assistant player id (optional)" /></label>
+        {#if ma.url}<p class="muted">Save to connect and list your speakers here.</p>{/if}
       {/if}
+      <p class="muted">Scheduled shows play their music here unless a time slot picks another speaker, and Play now starts with it selected.</p>
       <label>Address speakers use to reach Marquee
         <input bind:value={s.public_url} placeholder="Leave empty to detect, e.g. http://192.168.1.10:8070" />
       </label>

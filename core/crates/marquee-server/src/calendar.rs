@@ -1,6 +1,6 @@
 //! Schedule evaluation: RRULE subset + clock/solar anchors + curfew.
 
-use chrono::{Datelike, NaiveDate, NaiveDateTime, NaiveTime, Weekday};
+use chrono::{Datelike, NaiveDate, NaiveDateTime, NaiveTime, Timelike, Weekday};
 
 use marquee_model::schedule::TimeAnchor;
 use marquee_model::Schedule;
@@ -130,6 +130,53 @@ pub fn current(scheds: &[Schedule], now: NaiveDateTime, site: Site) -> Option<&S
         .max_by_key(|s| s.priority)
 }
 
+/// The next time a show starts after `now` (looking up to two weeks ahead),
+/// and the schedule that starts it. A start blocked by curfew doesn't count.
+pub fn next_start(
+    scheds: &[Schedule],
+    now: NaiveDateTime,
+    site: Site,
+) -> Option<(NaiveDateTime, &Schedule)> {
+    let mut best: Option<(NaiveDateTime, &Schedule)> = None;
+    for day in 0..=14 {
+        let date = now.date() + chrono::Duration::days(day);
+        for s in scheds.iter().filter(|s| s.enabled) {
+            if !rrule_matches(&s.rrule, date) {
+                continue;
+            }
+            let Some(m) = anchor_minutes(&s.start, date, site) else {
+                continue;
+            };
+            let at = date.and_time(NaiveTime::MIN)
+                + chrono::Duration::seconds((m * 60.0).round() as i64);
+            if at <= now || !active(s, at + chrono::Duration::seconds(30), site) {
+                continue;
+            }
+            if best.map(|(b, _)| at < b).unwrap_or(true) {
+                best = Some((at, s));
+            }
+        }
+        if best.is_some() {
+            break; // later days can't be earlier
+        }
+    }
+    best
+}
+
+/// When the show that is on at `now` ends (no schedule active any more),
+/// to the minute; `None` if nothing is on.
+pub fn active_until(scheds: &[Schedule], now: NaiveDateTime, site: Site) -> Option<NaiveDateTime> {
+    current(scheds, now, site)?;
+    let mut t = now.date().and_hms_opt(now.hour(), now.minute(), 0)? + chrono::Duration::minutes(1);
+    for _ in 0..(36 * 60) {
+        if current(scheds, t, site).is_none() {
+            return Some(t);
+        }
+        t += chrono::Duration::minutes(1);
+    }
+    None
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -144,6 +191,7 @@ mod tests {
             priority: 0,
             curfew: curfew.map(String::from),
             enabled: true,
+            player: None,
         }
     }
 
@@ -204,5 +252,52 @@ mod tests {
             None,
         );
         assert!(active(&s, at("2026-12-03", "01:00"), SITE));
+    }
+
+    #[test]
+    fn next_and_until() {
+        let s = sched(
+            TimeAnchor::Clock {
+                hhmm: "18:00".into(),
+            },
+            TimeAnchor::Clock {
+                hhmm: "22:00".into(),
+            },
+            "FREQ=WEEKLY;BYDAY=FR",
+            Some("21:30"),
+        );
+        let all = [s];
+        // Wednesday afternoon -> Friday 18:00.
+        let (t, _) = next_start(&all, at("2026-12-02", "15:00"), SITE).unwrap();
+        assert_eq!(t, at("2026-12-04", "18:00"));
+        // During the show: next is the following Friday; it ends at the curfew.
+        let (t2, _) = next_start(&all, at("2026-12-04", "19:00"), SITE).unwrap();
+        assert_eq!(t2, at("2026-12-11", "18:00"));
+        assert_eq!(
+            active_until(&all, at("2026-12-04", "19:00"), SITE),
+            Some(at("2026-12-04", "21:30"))
+        );
+        assert_eq!(active_until(&all, at("2026-12-04", "17:00"), SITE), None);
+        // Disabled schedules never come next.
+        let mut off = all[0].clone();
+        off.enabled = false;
+        assert!(next_start(&[off], at("2026-12-02", "15:00"), SITE).is_none());
+    }
+
+    #[test]
+    fn next_sunset_start() {
+        let s = sched(
+            TimeAnchor::Sunset { offset_min: 15 },
+            TimeAnchor::Clock {
+                hhmm: "22:00".into(),
+            },
+            "FREQ=DAILY",
+            None,
+        );
+        let all = [s];
+        let (t, _) = next_start(&all, at("2026-12-02", "12:00"), SITE).unwrap();
+        // Philadelphia sunset in early December is about 16:35 EST.
+        assert_eq!(t.date(), NaiveDate::from_ymd_opt(2026, 12, 2).unwrap());
+        assert!(t.hour() == 16 && (40..=59).contains(&t.minute()), "{t}");
     }
 }

@@ -54,6 +54,11 @@ pub struct Schedule {
     pub curfew: Option<String>,
     #[serde(default = "yes")]
     pub enabled: bool,
+    /// Music Assistant player for this time slot's music. `None` (the
+    /// default) uses the default speaker from Settings; `""` plays the
+    /// lights without music.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub player: Option<String>,
 }
 
 fn yes() -> bool {

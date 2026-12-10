@@ -30,6 +30,8 @@ pub struct AppState {
     pub plugins: crate::plugins::PluginManager,
     /// Show mode + the Music Assistant client (if configured).
     pub show: crate::showmode::ShowMode,
+    /// Scheduled shows (state shared with the runner).
+    pub scheduler: crate::showrunner::Scheduler,
 }
 
 pub struct ApiError(StatusCode, String);
@@ -74,6 +76,8 @@ pub fn router(state: AppState) -> Router {
         .route("/api/schedules", get(get_schedules).put(put_schedules))
         .route("/api/play", post(play))
         .route("/api/stop", post(stop))
+        .route("/api/schedule/status", get(schedule_status))
+        .route("/api/schedule/resume", post(schedule_resume))
         .route("/api/seek", post(seek))
         .route("/api/blackout", post(blackout))
         .route("/api/calibrate/step", post(calibrate_step))
@@ -277,6 +281,7 @@ async fn put_settings(State(s): State<AppState>, Json(mut new): Json<Settings>) 
         }
     }
     s.project.save_settings(&new)?;
+    s.show.configure(new.music_assistant.as_ref());
     Ok(Json(json!({"saved": true})))
 }
 async fn effects() -> Json<Value> {
@@ -777,8 +782,78 @@ async fn play(State(s): State<AppState>, Json(r): Json<PlayReq>) -> R<Json<Value
 }
 
 async fn stop(State(s): State<AppState>) -> Json<Value> {
+    s.scheduler.stopped_by_hand();
     s.show.stop().await;
     Json(json!({"stopped": true}))
+}
+
+/// Server clock, what the schedule is doing and when the next show starts.
+async fn schedule_status(State(s): State<AppState>) -> R<Json<Value>> {
+    use crate::calendar::{active_until, current, next_start};
+    let st = s.project.settings()?;
+    let scheds = s.project.schedules()?;
+    let playlists = s.project.playlists()?;
+    let (now, site) = crate::showrunner::local_now(&st);
+    let now_ms = chrono::Utc::now().timestamp_millis();
+    // Schedule times are whole minutes; round away the gap between the two clock reads.
+    let to_ms = |t: chrono::NaiveDateTime| {
+        ((now_ms + (t - now).num_milliseconds()) as f64 / 1000.0).round() as i64 * 1000
+    };
+    let pl_name = |id: &str| {
+        playlists
+            .iter()
+            .find(|p| p.id == id)
+            .map(|p| p.name.clone())
+            .unwrap_or_else(|| id.to_string())
+    };
+    let ma = s.show.ma();
+    let player_name = |id: &Option<String>| -> Option<String> {
+        let id = id.as_ref()?;
+        Some(
+            ma.as_ref()
+                .and_then(|m| m.player(id))
+                .and_then(|p| p.name)
+                .unwrap_or_else(|| id.clone()),
+        )
+    };
+    let slot_json = |sc: &marquee_model::Schedule| {
+        let player = crate::showrunner::slot_player(sc, &st);
+        json!({"schedule": sc.id, "playlist": sc.playlist, "playlist_name": pl_name(&sc.playlist),
+               "player": player, "player_name": player_name(&player)})
+    };
+    let active = current(&scheds, now, site).map(|sc| {
+        let mut v = slot_json(sc);
+        v["until_ms"] = json!(active_until(&scheds, now, site).map(to_ms));
+        v
+    });
+    let next = next_start(&scheds, now, site).map(|(at, sc)| {
+        let mut v = slot_json(sc);
+        v["at_ms"] = json!(to_ms(at));
+        v
+    });
+    let snap = s.scheduler.snapshot();
+    let default_player = st
+        .music_assistant
+        .as_ref()
+        .and_then(|m| m.player_id.clone())
+        .filter(|p| !p.is_empty());
+    Ok(Json(json!({
+        "server_ms": now_ms,
+        "utc_offset_min": site.utc_offset_min,
+        "time_zone": crate::showrunner::time_zone_name(),
+        "active": active,
+        "next": next,
+        "running": snap.running,
+        "paused": snap.paused.is_some(),
+        "problem": snap.problem,
+        "default_player": default_player,
+        "default_player_name": player_name(&default_player),
+    })))
+}
+
+async fn schedule_resume(State(s): State<AppState>) -> Json<Value> {
+    s.scheduler.resume();
+    Json(json!({"resumed": true}))
 }
 
 #[derive(Deserialize)]
@@ -870,7 +945,7 @@ async fn calibrate_result(State(s): State<AppState>, Json(r): Json<ResultReq>) -
 }
 
 async fn music_now(State(s): State<AppState>) -> Json<Value> {
-    let Some(ma) = s.show.ma.as_ref() else {
+    let Some(ma) = s.show.ma() else {
         return Json(json!({"configured": false}));
     };
     let np = ma.now_playing();
@@ -882,13 +957,13 @@ async fn music_now(State(s): State<AppState>) -> Json<Value> {
 
 /// Music Assistant players, with their calibrated audio latency.
 async fn music_players(State(s): State<AppState>) -> R<Json<Value>> {
-    let Some(ma) = s.show.ma.as_ref() else {
+    let Some(ma) = s.show.ma() else {
         return Ok(Json(json!({"configured": false, "players": []})));
     };
     let lat = s.project.settings()?.audio_latency_ms;
     let players: Vec<Value> = ma.players().into_iter().map(|p| json!({"player_id": p.player_id, "name": p.name, "state": p.state, "latency_ms": lat.get(&p.player_id)})).collect();
     Ok(Json(
-        json!({"configured": true, "status": ma.status(), "default": ma.default_player, "players": players}),
+        json!({"configured": true, "status": ma.status(), "default": ma.default_player(), "players": players}),
     ))
 }
 
@@ -924,7 +999,7 @@ async fn calibrate_audio_start(
     State(s): State<AppState>,
     Json(r): Json<AudioCalReq>,
 ) -> R<Json<Value>> {
-    let ma = s.show.ma.clone().ok_or_else(|| {
+    let ma = s.show.ma().ok_or_else(|| {
         ApiError(
             StatusCode::BAD_REQUEST,
             "Music Assistant isn't set up".into(),

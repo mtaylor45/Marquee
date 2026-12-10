@@ -57,16 +57,15 @@ Marquee's core is built around that:
 
 | Area | What it does |
 |---|---|
-| **Show** | Play now, a progress bar you can seek, a stop button and a **Blackout** button on every page. A live strip of every light along the top. A getting-started checklist for new projects. |
+| **Show** | The server's clock and a countdown to the next scheduled show, with any reason a scheduled show couldn't play. Play now, a progress bar you can seek, a stop button and a **Blackout** button on every page. A live strip of every light along the top. A getting-started checklist for new projects. |
 | **Sequences from a song** | Pick a song from your music folder (searchable). The analysis worker finds beats, bars, sections, onsets and, optionally, stems and lyrics. It then lays out effects each light can actually show. A queue shows progress and warns when the worker is not running. |
 | **Timeline editor** | Timing tracks and layers (name, blend, opacity, order). 13 effects that you drag to move and resize. Palettes, brightness ramps, beat snapping, undo/redo and keyboard nudging. A live preview of what every light will do, before you save. Anything you edit is locked and survives regeneration. |
 | **Scenes** | Ready-made palettes with choreography for a whole sequence, a song section, a time range or one effect. The *Christmas at Hogwarts* collection ships built in. You can create, edit, duplicate and delete your own scenes (`docs/themes.md`). |
 | **Manage everything** | Sequences can be started from scratch, renamed (playlists follow), duplicated and deleted. Devices, playlists, schedules and calibrations can all be created, changed and removed from the UI. |
-| **Schedule** | Playlists, plus time slots that start at a clock time or around sunset or sunrise. Pick days and season months, a last night and a hard curfew. |
+| **Schedule** | Playlists, plus time slots that start at a clock time or around sunset or sunrise. Pick days and season months, a last night, a hard curfew and the speaker for that slot's music. Scheduled shows play each song on the speaker with the lights following; Stop during a slot holds the schedule until the slot ends (or *Resume schedule*). |
 | **Devices** | A four-step **Add a device** wizard: ecosystem, connect or pair, pick the device and its catalog model, then draw where it is on the house. Network discovery, a test button, mode switching, and enable or disable. Ecosystems and models are JSON in `catalog/` (`docs/ecosystems.md`). |
 | **Calibrate** | Point a phone camera at a light to measure its delay, synced to the server clock over the WebSocket. A microphone and click track measure speaker delay. Saved measurements can be reset. |
 | **Music** | With Music Assistant connected, the song plays on any speaker it controls. The lights lock to that speaker, follow pause, seek and stop, and correct for its measured delay (`docs/show-mode.md`). Songs come from `<project>/audio/`, which can be a read-only mount of your whole library (`docs/music-library.md`). |
-| **Yard** | A 3D view of the house and every light, animated live. |
 | **Home Assistant** | A custom integration (HACS-style) with a media player, playlist and sequence selects, a show-mode switch, master brightness, sensors and an emergency stop (`ha-integration/`). |
 | **About and updates** | The running version and build, a check for new commits on GitHub, and an **Update** button that pulls, rebuilds and restarts Marquee from the web app (native installs with the update service). |
 | **AI and MCP** | An MCP endpoint at `/mcp` lets an LLM read the layout and analysis, add effects, apply scenes and check what each light will do. Locked effects are never touched. |
@@ -92,8 +91,8 @@ These were taken from the demo project (`marquee demo`) running with
 | ![Sequence list with rename, duplicate and delete, plus generate, start from scratch and import](docs/screenshots/sequences.png) **Sequences**: generate from a song, start from scratch, import, rename, duplicate or delete | ![Timeline editor with timing tracks, two generated layers and per-light preview lanes](docs/screenshots/editor.png) **Editor**: timing tracks, layers, effects and a preview of what each light will do |
 | ![Scene library showing the Christmas at Hogwarts collection](docs/screenshots/scenes.png) **Scenes**: browse built-in scenes and your own | ![Scene editor with colours, motion, brightness per role and effects](docs/screenshots/scene-editor.png) **Scene editor**: colours, motion, brightness per part of the yard, effects |
 | ![Schedule with a sunset time slot for November to January](docs/screenshots/schedule.png) **Schedule**: sunset or clock start, days, season and curfew | ![Device list with tier, latency and calibration status](docs/screenshots/devices.png) **Devices**: tier, latency, test, edit, enable and remove |
-| ![Add a device wizard, step one: choose the ecosystem](docs/screenshots/add-device.png) **Add a device**: ecosystem, connect, device, placement | ![3D yard view with lights animating during playback](docs/screenshots/yard.png) **Yard**: a live 3D view during playback |
-| ![Calibration page with camera, speaker delay and saved measurements](docs/screenshots/calibrate.png) **Calibrate**: light and speaker delays | ![Settings with Music Assistant, location, flashing limit and master brightness](docs/screenshots/settings.png) **Settings**: music, location and safety |
+| ![Add a device wizard, step one: choose the ecosystem](docs/screenshots/add-device.png) **Add a device**: ecosystem, connect, device, placement | ![Calibration page with camera, speaker delay and saved measurements](docs/screenshots/calibrate.png) **Calibrate**: light and speaker delays |
+| ![Settings with Music Assistant, location, flashing limit and master brightness](docs/screenshots/settings.png) **Settings**: music, location and safety | |
 
 <img src="docs/screenshots/phone-show.png" alt="The Show page on a phone while a sequence plays" width="300">
 
@@ -292,8 +291,9 @@ folder:
    flashing limit (4 per second by default, never above 8) and the master
    brightness.
 2. **Settings → Music Assistant** (optional). Enter Music Assistant's
-   address and a long-lived token, and choose the speaker for scheduled
-   shows. If speakers can't reach Marquee by its guessed address, set
+   address and a long-lived token, and choose the **default speaker**.
+   Scheduled shows play their music there unless a time slot picks another,
+   and *Play now* starts with it selected. Changes apply without a restart. If speakers can't reach Marquee by its guessed address, set
    *Address speakers use to reach Marquee* (e.g.
    `http://192.168.1.10:8070`).
 3. **Devices → Add a device.** Connect each ecosystem once. Hue and Caséta

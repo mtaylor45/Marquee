@@ -7,6 +7,7 @@
   let schedules = $state<any[]>([]);
   let playlists = $state<any[]>([]);
   let sequences = $state<string[]>([]);
+  let music = $state<any>({ configured: false, players: [] });
   let msg = $state('');
   let loaded = $state(false);
   let saved = $state('');
@@ -15,6 +16,7 @@
 
   onMount(async () => {
     [schedules, playlists, sequences] = await Promise.all([api('/api/schedules'), api('/api/playlists'), api('/api/sequences')].map((p) => p.catch(() => [])));
+    music = await api('/api/music/players').catch(() => ({ configured: false, players: [] }));
     saved = JSON.stringify([schedules, playlists]);
     loaded = true;
   });
@@ -34,6 +36,18 @@
 
   const uniq = (prefix: string, taken: string[]) => { let n = taken.length + 1; while (taken.includes(`${prefix}${n}`)) n++; return `${prefix}${n}`; };
   const playlistName = (id: string) => playlists.find((p) => p.id === id)?.name ?? 'no playlist';
+  const speakerName = (id: string | null | undefined) => music.players.find((p: any) => p.player_id === id)?.name ?? id;
+  // A slot's speaker: absent = the default speaker, '' = lights only, else a player id.
+  const DEFAULT = '__default';
+  const speakerValue = (s: any) => (s.player == null ? DEFAULT : s.player);
+  function setSpeaker(s: any, v: string) {
+    if (v === DEFAULT) delete s.player;
+    else s.player = v;
+  }
+  function describeSpeaker(s: any) {
+    const id = s.player == null ? music.default : s.player;
+    return id ? `music on ${speakerName(id)}` : 'lights only';
+  }
 
   function addPlaylist(items: any[] = []) {
     const id = uniq('pl', playlists.map((p) => p.id));
@@ -119,13 +133,26 @@
     <div class="card" class:off={!s.enabled}>
       <div class="card-head">
         <label class="check"><input type="checkbox" bind:checked={s.enabled} /> {s.enabled ? 'On' : 'Off'}</label>
-        <p class="summary"><strong>{describeRule(rule)}</strong>, {describeAnchor(s.start)} until {describeAnchor(s.end)}{s.curfew ? ` (never after ${s.curfew})` : ''}: {playlistName(s.playlist)}</p>
+        <p class="summary"><strong>{describeRule(rule)}</strong>, {describeAnchor(s.start)} until {describeAnchor(s.end)}{s.curfew ? ` (never after ${s.curfew})` : ''}: {playlistName(s.playlist)}, {describeSpeaker(s)}</p>
         <button class="small" onclick={() => schedules.splice(si, 1)} aria-label="Remove this time slot">Remove</button>
       </div>
 
-      <label>Plays
-        <select bind:value={s.playlist}>{#each playlists as p}<option value={p.id}>{p.name}</option>{/each}</select>
-      </label>
+      <div class="what">
+        <label>Plays
+          <select bind:value={s.playlist}>{#each playlists as p}<option value={p.id}>{p.name}</option>{/each}</select>
+        </label>
+        <label>Music on
+          <select value={speakerValue(s)} onchange={(e) => setSpeaker(s, (e.target as HTMLSelectElement).value)}>
+            <option value={DEFAULT}>Default speaker{music.default ? ` (${speakerName(music.default)})` : ' (none set)'}</option>
+            {#each music.players as p}<option value={p.player_id}>{p.name ?? p.player_id}</option>{/each}
+            {#if s.player && !music.players.some((p: any) => p.player_id === s.player)}<option value={s.player}>{s.player} (not found)</option>{/if}
+            <option value="">No music (lights only)</option>
+          </select>
+        </label>
+      </div>
+      {#if !music.configured && s.player !== ''}
+        <p class="muted small-print">Music needs Music Assistant; connect it in <a href="/settings">Settings</a>. Until then this slot plays the lights only.</p>
+      {/if}
 
       {#if rule.advanced}
         <label>Days (RRULE) <input bind:value={s.rrule} /></label>
@@ -216,6 +243,7 @@
   .summary { flex: 1; margin: 0; min-width: 200px; }
   .card label { display: grid; gap: .3rem; color: var(--muted); }
   .grow { flex: 1; }
+  .what { display: grid; gap: .85rem; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); }
   .check { display: flex !important; align-items: center; gap: .5rem; }
   fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
   legend { color: var(--muted); padding: 0; margin-bottom: .3rem; }

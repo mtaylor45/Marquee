@@ -28,15 +28,25 @@ const START_TIMEOUT: Duration = Duration::from_secs(25);
 /// The running follow task and the player it follows.
 type ActiveShow = (JoinHandle<()>, String);
 
+/// The Music Assistant connection, replaced when Settings change.
+#[derive(Default)]
+struct Conn {
+    client: Option<MaClient>,
+    url: String,
+    /// (url, token) the client was made with.
+    key: Option<(String, String)>,
+}
+
 #[derive(Clone)]
 pub struct ShowMode {
     pub project: Project,
     pub engine: Engine,
-    pub ma: Option<MaClient>,
     pub media: MediaKeys,
-    pub ma_url: String,
     pub port: u16,
+    conn: Arc<Mutex<Conn>>,
     active: Arc<Mutex<Option<ActiveShow>>>,
+    /// Why the last show with music ended early, until someone reads it.
+    failure: Arc<Mutex<Option<String>>>,
 }
 
 /// Is this player state about the link we asked it to play?
@@ -60,18 +70,64 @@ impl ShowMode {
         Self {
             project,
             engine,
-            ma,
             media: MediaKeys::default(),
-            ma_url,
             port,
+            conn: Arc::new(Mutex::new(Conn {
+                client: ma,
+                url: ma_url,
+                key: None,
+            })),
             active: Default::default(),
+            failure: Default::default(),
         }
     }
 
-    fn client(&self) -> Result<&MaClient> {
-        self.ma
-            .as_ref()
+    /// The Music Assistant client, if one is set up.
+    pub fn ma(&self) -> Option<MaClient> {
+        self.conn.lock().unwrap().client.clone()
+    }
+
+    fn ma_url(&self) -> String {
+        self.conn.lock().unwrap().url.clone()
+    }
+
+    /// Apply the Music Assistant settings: reconnect if the address or token
+    /// changed, and pick up the default speaker. No restart needed.
+    pub fn configure(&self, cfg: Option<&crate::project::MaSettings>) {
+        let mut c = self.conn.lock().unwrap();
+        let key = cfg.map(|m| (m.url.clone(), m.token.clone()));
+        if key == c.key && c.client.is_some() == cfg.is_some() {
+            if let (Some(client), Some(m)) = (&c.client, cfg) {
+                client.set_default_player(m.player_id.clone().filter(|p| !p.is_empty()));
+            }
+            return;
+        }
+        if let Some(old) = c.client.take() {
+            old.close();
+        }
+        c.client = cfg.map(|m| {
+            MaClient::spawn(
+                m.url.clone(),
+                m.token.clone(),
+                m.player_id.clone().filter(|p| !p.is_empty()),
+            )
+        });
+        c.url = cfg.map(|m| m.url.clone()).unwrap_or_default();
+        c.key = key;
+        tracing::info!(
+            configured = cfg.is_some(),
+            "Music Assistant connection updated"
+        );
+    }
+
+    fn client(&self) -> Result<MaClient> {
+        self.ma()
             .ok_or_else(|| anyhow!("Music Assistant isn't set up; add its address in Settings"))
+    }
+
+    /// Why the last show with music stopped early (taken once).
+    pub fn take_failure(&self) -> Option<String> {
+        self.failure.lock().unwrap().take()
     }
 
     pub fn active_player(&self) -> Option<String> {
@@ -89,14 +145,19 @@ impl ShowMode {
         let st = self.project.settings()?;
         Ok(format!(
             "{}/media/{key}/{}",
-            base_url(st.public_url.as_deref(), &host_of(&self.ma_url), self.port),
+            base_url(
+                st.public_url.as_deref(),
+                &host_of(&self.ma_url()),
+                self.port
+            ),
             url_encode(&file)
         ))
     }
 
     /// Start a sequence with its song on `player`.
     pub async fn start(&self, sequence: &str, player: &str, from_ms: f64) -> Result<()> {
-        let ma = self.client()?.clone();
+        let ma = self.client()?;
+        self.failure.lock().unwrap().take();
         let (p, name) = (self.project.clone(), sequence.to_string());
         let prepared =
             tokio::task::spawn_blocking(move || crate::api::prepare(&p, &name)).await??;
@@ -144,6 +205,7 @@ impl ShowMode {
                 .await
             {
                 tracing::warn!(error = %e, "show mode ended");
+                *me.failure.lock().unwrap() = Some(e.to_string());
                 me.engine.send(Cmd::Stop);
             }
             me.active.lock().unwrap().take();
@@ -261,7 +323,7 @@ impl ShowMode {
         let player = self.active_player();
         self.stop_task();
         self.engine.send(Cmd::Stop);
-        if let (Some(p), Some(ma)) = (player, self.ma.as_ref()) {
+        if let (Some(p), Some(ma)) = (player, self.ma()) {
             if let Err(e) = ma.call("player_queues/stop", json!({"queue_id": p})).await {
                 tracing::warn!(error = %e, "couldn't stop the player");
             }
@@ -270,7 +332,7 @@ impl ShowMode {
 
     /// Seek: in show mode, seek the player (lights follow its report).
     pub async fn seek(&self, ms: f64) -> Result<()> {
-        match (self.active_player(), self.ma.as_ref()) {
+        match (self.active_player(), self.ma()) {
             (Some(p), Some(ma)) => {
                 ma.call(
                     "player_queues/seek",

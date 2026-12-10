@@ -3,6 +3,7 @@
   import { api, fmtTime } from '#lib/api';
   import { live } from '#lib/live.svelte';
   import { nextStep, setupSteps, type Step } from '#lib/setup';
+  import ShowClock from '#lib/ShowClock.svelte';
 
   let sequences = $state<string[]>([]);
   let music = $state<any>(null);
@@ -50,6 +51,8 @@
   }
 </script>
 
+<ShowClock />
+
 <section class="transport" aria-live="polite">
   {#if live.state === 'playing'}
     <h1>{live.sequence}</h1>
@@ -59,7 +62,7 @@
     <button class="stop" onclick={stop}>Stop show</button>
   {:else}
     <h1>Nothing is playing</h1>
-    <p class="muted">Pick a sequence to start the show now, or let the schedule start it at sunset.</p>
+    <p class="muted">Pick a sequence to start the show now, or let the schedule start it.</p>
   {/if}
 </section>
 
@@ -94,7 +97,7 @@
       <select bind:value={player}>
         <option value="">No music (lights only)</option>
         {#each players.players as p}
-          <option value={p.player_id}>{p.name ?? p.player_id}{p.latency_ms == null ? ' (delay not measured)' : ''}</option>
+          <option value={p.player_id}>{p.name ?? p.player_id}{p.player_id === players.default ? ' (default)' : ''}{p.latency_ms == null ? ' (delay not measured)' : ''}</option>
         {/each}
       </select>
     </label>

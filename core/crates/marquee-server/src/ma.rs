@@ -126,7 +126,9 @@ pub struct MaClient {
     events: broadcast::Sender<PlayerState>,
     players: Arc<Mutex<HashMap<String, PlayerState>>>,
     status: Arc<Mutex<Status>>,
-    pub default_player: Option<String>,
+    default_player: Arc<Mutex<Option<String>>>,
+    closed: Arc<std::sync::atomic::AtomicBool>,
+    shutdown: Arc<tokio::sync::Notify>,
 }
 
 impl MaClient {
@@ -142,10 +144,33 @@ impl MaClient {
                 configured: true,
                 ..Default::default()
             })),
-            default_player,
+            default_player: Arc::new(Mutex::new(default_player)),
+            closed: Default::default(),
+            shutdown: Default::default(),
         };
         tokio::spawn(c.clone().run(url, token, rx));
         c
+    }
+
+    /// The speaker used when nothing else is chosen (Settings).
+    pub fn default_player(&self) -> Option<String> {
+        self.default_player.lock().unwrap().clone()
+    }
+
+    pub fn set_default_player(&self, p: Option<String>) {
+        *self.default_player.lock().unwrap() = p;
+    }
+
+    /// Disconnect for good (the settings changed and a new client replaces this one).
+    pub fn close(&self) {
+        self.closed.store(true, Ordering::SeqCst);
+        self.shutdown.notify_one();
+        let mut s = self.status.lock().unwrap();
+        s.connected = false;
+    }
+
+    fn is_closed(&self) -> bool {
+        self.closed.load(Ordering::SeqCst)
     }
 
     pub fn subscribe(&self) -> broadcast::Receiver<PlayerState> {
@@ -168,8 +193,9 @@ impl MaClient {
 
     /// The configured player, else whichever is playing.
     pub fn now_playing(&self) -> Option<PlayerState> {
+        let default = self.default_player();
         let p = self.players.lock().unwrap();
-        self.default_player
+        default
             .as_ref()
             .and_then(|d| p.get(d).cloned())
             .or_else(|| p.values().find(|x| x.playing()).cloned())
@@ -195,6 +221,9 @@ impl MaClient {
     async fn run(self, url: String, token: String, mut rx: mpsc::Receiver<Request>) {
         let mut backoff = 1u64;
         loop {
+            if self.is_closed() {
+                return;
+            }
             match self.session(&url, &token, &mut rx).await {
                 Ok(()) => backoff = 1,
                 Err(e) => {
@@ -209,7 +238,13 @@ impl MaClient {
                     .reply
                     .send(Err(anyhow!("not connected to Music Assistant")));
             }
-            tokio::time::sleep(Duration::from_secs(backoff)).await;
+            if self.is_closed() {
+                return;
+            }
+            tokio::select! {
+                _ = tokio::time::sleep(Duration::from_secs(backoff)) => {}
+                _ = self.shutdown.notified() => return,
+            }
             backoff = (backoff * 2).min(30);
         }
     }
@@ -239,6 +274,7 @@ impl MaClient {
         }
         loop {
             tokio::select! {
+                _ = self.shutdown.notified() => return Ok(()),
                 req = rx.recv() => {
                     let Some(req) = req else { return Ok(()) };
                     let id = format!("m{}", NEXT.fetch_add(1, Ordering::Relaxed));
