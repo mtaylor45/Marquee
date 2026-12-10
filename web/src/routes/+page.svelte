@@ -6,6 +6,8 @@
   import ShowClock from '#lib/ShowClock.svelte';
 
   let sequences = $state<string[]>([]);
+  let playlists = $state<any[]>([]);
+  let running = $state<any>(null); // the playlist song playing, from /api/schedule/status
   let music = $state<any>(null);
   let error = $state('');
   let player = $state('');
@@ -19,7 +21,7 @@
   onMount(async () => {
     try { hideOptional = localStorage.getItem('marquee-hide-setup') === '1'; } catch { /* private mode */ }
     const none = <T,>(v: T) => () => v;
-    let devices: any[], schedules: any[], playlists: any[], settings: any;
+    let devices: any[], schedules: any[], settings: any;
     [sequences, music, players, devices, schedules, playlists, settings] = await Promise.all([
       api('/api/sequences').catch((e) => { error = e.message; return []; }),
       api('/api/music/now').catch(none(null)),
@@ -39,6 +41,32 @@
   }
   const playerName = (id: string | null) => players.players.find((p: any) => p.player_id === id)?.name ?? id;
 
+  const songCount = (p: any) => p.items.filter((i: any) => i.kind === 'sequence').length;
+  const fromPlaylist = $derived(running && live.state === 'playing' && running.sequence === live.sequence ? running : null);
+
+  async function refreshRunning() {
+    try { running = (await api('/api/schedule/status')).running; } catch { /* keep */ }
+  }
+  // Which playlist (if any) the current song came from.
+  let lastSeq: string | null = null;
+  $effect(() => {
+    const key = `${live.state}:${live.sequence}`;
+    if (key !== lastSeq) { lastSeq = key; refreshRunning(); }
+  });
+
+  async function playPlaylist(id: string) {
+    error = '';
+    try {
+      await api('/api/play-playlist', { method: 'POST', json: { playlist: id, player: player || null } });
+      await refreshRunning();
+    } catch (e) { error = (e as Error).message; }
+  }
+  async function skip() {
+    error = '';
+    try { await api('/api/playlist/skip', { method: 'POST' }); await refreshRunning(); }
+    catch (e) { error = (e as Error).message; }
+  }
+
   async function play(name: string) {
     error = '';
     try { await api('/api/play', { method: 'POST', json: { sequence: name, player: player || null } }); }
@@ -56,13 +84,19 @@
 <section class="transport" aria-live="polite">
   {#if live.state === 'playing'}
     <h1>{live.sequence}</h1>
+    {#if fromPlaylist}
+      <p class="from">Playlist “{fromPlaylist.playlist_name}” · song {fromPlaylist.position} of {fromPlaylist.total}{fromPlaylist.by_hand ? '' : ' · scheduled'}</p>
+    {/if}
     <p class="muted">{live.mode === 'show' ? `With music on ${playerName(live.player)}` : 'Lights only'}{live.paused ? ', paused by the speaker' : ''}</p>
     <input type="range" min="0" max={live.duration} value={live.position} onchange={seek} aria-label="Position" />
     <p class="time">{fmtTime(live.position)} of {fmtTime(live.duration)}</p>
-    <button class="stop" onclick={stop}>Stop show</button>
+    <div class="buttons">
+      <button class="stop" onclick={stop}>Stop show</button>
+      {#if fromPlaylist}<button onclick={skip}>Next song</button>{/if}
+    </div>
   {:else}
     <h1>Nothing is playing</h1>
-    <p class="muted">Pick a sequence to start the show now, or let the schedule start it.</p>
+    <p class="muted">Pick a playlist or a sequence to start the show now, or let the schedule start it.</p>
   {/if}
 </section>
 
@@ -107,6 +141,21 @@
   {:else}
     <p class="muted">Lights only. To play music with the lights, connect Music Assistant in <a href="/settings">Settings</a>.</p>
   {/if}
+  {#if playlists.length}
+    <h3>Playlists</h3>
+    <ul class="list">
+      {#each playlists as pl}
+        <li>
+          <span class="pl">
+            <span class="name">{pl.name}</span>
+            <span class="meta muted">{songCount(pl)} {songCount(pl) === 1 ? 'song' : 'songs'}{pl.shuffle ? ' · shuffle' : ''}{pl.repeat ? ' · repeats' : ''}</span>
+          </span>
+          <button class="primary" onclick={() => playPlaylist(pl.id)} disabled={songCount(pl) === 0} aria-label="Play playlist {pl.name}">Play</button>
+        </li>
+      {/each}
+    </ul>
+    <h3>Sequences</h3>
+  {/if}
   {#if sequences.length === 0}
     <p class="muted">No sequences yet. <a href="/sequences">Generate one from a song</a>, import an xLights .xsq, or run <code>marquee demo</code>.</p>
   {/if}
@@ -132,6 +181,13 @@
   .list { list-style: none; padding: 0; margin: 0; }
   .list li { display: flex; justify-content: space-between; align-items: center; padding: .5rem 0; border-bottom: 1px solid var(--line); }
   .list a { color: var(--ink); font-size: 1.1rem; }
+  .list li { gap: 1rem; }
+  .pl { display: grid; min-width: 0; }
+  .pl .name { font-size: 1.1rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .pl .meta { font-size: .85rem; }
+  h3 { margin: 1.25rem 0 .25rem; font-size: .85rem; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+  .from { margin: -.25rem 0 .25rem; color: var(--bulb); }
+  .buttons { display: flex; gap: .6rem; flex-wrap: wrap; }
   .player { display: grid; gap: .3rem; margin-bottom: 1rem; color: var(--muted); max-width: 420px; }
   .setup { background: var(--panel); border-radius: var(--r-lg); padding: 1.25rem; border-left: 4px solid var(--bulb); }
   .setup-head { display: flex; justify-content: space-between; align-items: baseline; gap: 1rem; flex-wrap: wrap; }

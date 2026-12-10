@@ -17,7 +17,7 @@ use marquee_server::{
     project::MaSettings,
     project::Project,
     showmode::ShowMode,
-    showrunner::{step, Scheduler},
+    showrunner::{step, stop_then_step, Scheduler},
 };
 
 /// Fake MA: records commands, answers them, and pushes whatever events the test sends.
@@ -273,5 +273,96 @@ async fn scheduled_show_without_music_assistant_plays_lights() {
     step(&p, &engine, &show, &sched).await;
     let problem = sched.snapshot().problem.expect("problem reported");
     assert!(problem.message.contains("gone"), "{}", problem.message);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn playlist_played_by_hand() {
+    if chrono::Local::now().format("%H:%M").to_string().as_str() > "22:50" {
+        return;
+    }
+    let dir = std::env::temp_dir().join(format!("mq-sched3-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let p = Project::open(&dir).unwrap();
+    demo::write(&p).unwrap();
+    let seq = p.sequence("demo").unwrap();
+    p.save_sequence("second", &seq).unwrap();
+    let mut pls = p.playlists().unwrap();
+    pls.push(marquee_model::Playlist {
+        id: "party".into(),
+        name: "Party".into(),
+        items: vec![
+            marquee_model::schedule::PlaylistItem::Sequence {
+                name: "demo".into(),
+            },
+            marquee_model::schedule::PlaylistItem::Sequence {
+                name: "second".into(),
+            },
+        ],
+        repeat: false,
+        shuffle: false,
+    });
+    p.save_playlists(&pls).unwrap();
+    p.save_schedules(&[]).unwrap();
+    let engine = Engine::start(dry_run_factory());
+    let show = ShowMode::new(p.clone(), engine.clone(), None, String::new(), 0);
+    let sched = Scheduler::new();
+    let playing = |name: &'static str| {
+        let e = engine.clone();
+        move || {
+            let s = e.snapshot();
+            s.state == "playing" && s.sequence.as_deref() == Some(name)
+        }
+    };
+
+    // Nothing scheduled: Play now on a playlist starts its first song...
+    sched.play_playlist("party", "");
+    step(&p, &engine, &show, &sched).await;
+    wait("first song", playing("demo")).await;
+    let r = sched.snapshot().running.unwrap();
+    assert_eq!((r.schedule.as_str(), r.position, r.total), ("now", 1, 2));
+    step(&p, &engine, &show, &sched).await;
+    assert!(playing("demo")(), "keeps playing while busy");
+
+    // ...Skip moves to the next...
+    assert!(sched.skip());
+    stop_then_step(&p, &engine, &show, &sched).await;
+    wait("second song", playing("second")).await;
+    assert_eq!(sched.snapshot().running.unwrap().position, 2);
+
+    // ...and after the last song it's done (no repeat).
+    assert!(sched.skip());
+    stop_then_step(&p, &engine, &show, &sched).await;
+    step(&p, &engine, &show, &sched).await;
+    assert_eq!(engine.snapshot().state, "idle");
+    assert!(sched.snapshot().running.is_none());
+
+    // It outranks a time slot that's on, and Stop then holds the slot.
+    p.save_schedules(&[slot(Some(""), true)]).unwrap();
+    sched.play_playlist("party", "");
+    step(&p, &engine, &show, &sched).await;
+    wait("playlist over schedule", playing("demo")).await;
+    assert_eq!(sched.snapshot().running.unwrap().playlist, "party");
+    sched.stopped_by_hand();
+    show.stop().await;
+    wait("idle", || engine.snapshot().state == "idle").await;
+    for _ in 0..3 {
+        step(&p, &engine, &show, &sched).await;
+    }
+    assert_eq!(engine.snapshot().state, "idle", "schedule held after Stop");
+    assert_eq!(sched.snapshot().paused.as_deref(), Some("evening"));
+
+    // Resume: the time slot's own playlist carries on.
+    sched.resume();
+    step(&p, &engine, &show, &sched).await;
+    wait("schedule resumes", || engine.snapshot().state == "playing").await;
+    assert_eq!(sched.snapshot().running.unwrap().playlist, "nightly");
+
+    // Playing a single sequence by hand ends a playlist started by hand.
+    sched.play_playlist("party", "");
+    sched.cancel_manual();
+    stop_then_step(&p, &engine, &show, &sched).await;
+    wait("back to schedule", || engine.snapshot().state == "playing").await;
+    assert_eq!(sched.snapshot().running.unwrap().playlist, "nightly");
     std::fs::remove_dir_all(&dir).unwrap();
 }
