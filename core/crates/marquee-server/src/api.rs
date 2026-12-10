@@ -78,6 +78,8 @@ pub fn router(state: AppState) -> Router {
         .route("/api/stop", post(stop))
         .route("/api/schedule/status", get(schedule_status))
         .route("/api/schedule/resume", post(schedule_resume))
+        .route("/api/play-playlist", post(play_playlist))
+        .route("/api/playlist/skip", post(playlist_skip))
         .route("/api/seek", post(seek))
         .route("/api/blackout", post(blackout))
         .route("/api/calibrate/step", post(calibrate_step))
@@ -769,6 +771,7 @@ pub fn apply_master(seq: &mut Sequence, k: f32) {
 /// With `player`, show mode: Music Assistant plays the song and the lights
 /// follow it. Without, the lights run on their own timeline.
 async fn play(State(s): State<AppState>, Json(r): Json<PlayReq>) -> R<Json<Value>> {
+    s.scheduler.cancel_manual(); // a single sequence replaces a playlist started by hand
     if let Some(player) = r.player.clone().filter(|p| !p.is_empty()) {
         s.show.start(&r.sequence, &player, r.from_ms).await?;
         return Ok(Json(
@@ -843,12 +846,77 @@ async fn schedule_status(State(s): State<AppState>) -> R<Json<Value>> {
         "time_zone": crate::showrunner::time_zone_name(),
         "active": active,
         "next": next,
-        "running": snap.running,
+        "running": snap.running.as_ref().map(|r| {
+            let mut v = json!(r);
+            v["playlist_name"] = json!(pl_name(&r.playlist));
+            v["by_hand"] = json!(r.schedule == crate::showrunner::NOW_ID);
+            v
+        }),
         "paused": snap.paused.is_some(),
         "problem": snap.problem,
         "default_player": default_player,
         "default_player_name": player_name(&default_player),
     })))
+}
+
+#[derive(Deserialize)]
+struct PlayPlaylistReq {
+    playlist: String,
+    /// Music Assistant speaker; empty or absent plays the lights only.
+    #[serde(default)]
+    player: Option<String>,
+}
+
+/// Play a playlist now, from its first song, on the chosen speaker. It
+/// outranks the schedule until it has played through or Stop is pressed.
+async fn play_playlist(
+    State(s): State<AppState>,
+    Json(req): Json<PlayPlaylistReq>,
+) -> R<Json<Value>> {
+    let pl = s
+        .project
+        .playlists()?
+        .into_iter()
+        .find(|p| p.id == req.playlist)
+        .ok_or_else(|| {
+            ApiError(
+                StatusCode::BAD_REQUEST,
+                format!("no playlist “{}”", req.playlist),
+            )
+        })?;
+    let n = pl
+        .items
+        .iter()
+        .filter(|i| matches!(i, marquee_model::schedule::PlaylistItem::Sequence { .. }))
+        .count();
+    if n == 0 {
+        return Err(ApiError(
+            StatusCode::BAD_REQUEST,
+            format!("“{}” has no sequences in it", pl.name),
+        ));
+    }
+    let player = req.player.unwrap_or_default();
+    if !player.is_empty() && s.show.ma().is_none() {
+        return Err(ApiError(
+            StatusCode::BAD_REQUEST,
+            "Music Assistant isn't set up; add its address in Settings".into(),
+        ));
+    }
+    s.scheduler.play_playlist(&pl.id, &player);
+    crate::showrunner::stop_then_step(&s.project, &s.engine, &s.show, &s.scheduler).await;
+    Ok(Json(json!({"playing": pl.id, "songs": n})))
+}
+
+/// Next song of the playlist that's playing (by hand or on schedule).
+async fn playlist_skip(State(s): State<AppState>) -> R<Json<Value>> {
+    if !s.scheduler.skip() {
+        return Err(ApiError(
+            StatusCode::BAD_REQUEST,
+            "no playlist is playing".into(),
+        ));
+    }
+    crate::showrunner::stop_then_step(&s.project, &s.engine, &s.show, &s.scheduler).await;
+    Ok(Json(json!({"skipped": true})))
 }
 
 async fn schedule_resume(State(s): State<AppState>) -> Json<Value> {

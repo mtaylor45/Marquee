@@ -57,7 +57,7 @@ Marquee's core is built around that:
 
 | Area | What it does |
 |---|---|
-| **Show** | The server's clock and a countdown to the next scheduled show, with any reason a scheduled show couldn't play. Play now, a progress bar you can seek, a stop button and a **Blackout** button on every page. A live strip of every light along the top. A getting-started checklist for new projects. |
+| **Show** | The server's clock and a countdown to the next scheduled show, with any reason a scheduled show couldn't play. Play now for a whole playlist (with *Next song*) or a single sequence, a progress bar you can seek, a stop button and a **Blackout** button on every page. A live strip of every light along the top. A getting-started checklist for new projects. |
 | **Sequences from a song** | Pick a song from your music folder (searchable). The analysis worker finds beats, bars, sections, onsets and, optionally, stems and lyrics. It then lays out effects each light can actually show. A queue shows progress and warns when the worker is not running. |
 | **Timeline editor** | Timing tracks and layers (name, blend, opacity, order). 13 effects that you drag to move and resize. Palettes, brightness ramps, beat snapping, undo/redo and keyboard nudging. A live preview of what every light will do, before you save. Anything you edit is locked and survives regeneration. |
 | **Scenes** | Ready-made palettes with choreography for a whole sequence, a song section, a time range or one effect. The *Christmas at Hogwarts* collection ships built in. You can create, edit, duplicate and delete your own scenes (`docs/themes.md`). |

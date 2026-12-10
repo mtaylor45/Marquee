@@ -8,6 +8,10 @@
 //! falls back to lights only (music is retried after a few minutes), a
 //! sequence that can't be prepared is skipped, and the reason is kept for
 //! the show page (`GET /api/schedule/status`).
+//!
+//! The same runner plays a playlist started by hand from the Show page
+//! ("Play now"): it acts as a time slot of its own that outranks the
+//! schedule and ends when the playlist has played through (or on Stop).
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -32,6 +36,11 @@ const MUSIC_BACKOFF: Duration = Duration::from_secs(10 * 60);
 const RETRY: Duration = Duration::from_secs(10);
 /// A just-started show may not show up as playing yet.
 const STARTING: Duration = Duration::from_secs(4);
+/// The pretend time-slot id of a playlist started by hand.
+pub const NOW_ID: &str = "now";
+/// `paused` value meaning "hold whatever time slot is on" (Stop pressed
+/// during a playlist started by hand).
+const HOLD_ANY: &str = "*";
 
 /// What the scheduler started and is waiting on.
 #[derive(Debug, Clone, Serialize)]
@@ -41,6 +50,11 @@ pub struct Running {
     pub sequence: String,
     /// Speaker playing the song, or `None` for lights only.
     pub player: Option<String>,
+    /// Song number in the playlist (1-based) and how many there are.
+    pub position: usize,
+    pub total: usize,
+    #[serde(skip)]
+    key: String,
     #[serde(skip)]
     index: usize,
     #[serde(skip)]
@@ -68,6 +82,8 @@ struct Inner {
     problem: Option<Problem>,
     retry_at: Option<Instant>,
     music_off_until: Option<Instant>,
+    /// A playlist started by hand: (playlist id, speaker; "" = lights only).
+    manual: Option<(String, String)>,
 }
 
 impl Inner {
@@ -100,12 +116,50 @@ impl Scheduler {
 
     /// Stop was pressed. If a scheduled show was on, hold the schedule until
     /// its time slot ends (otherwise the next song would start right away).
+    /// A playlist started by hand ends, and any time slot on now is held too.
     pub fn stopped_by_hand(&self) {
         let mut g = self.inner.lock().unwrap();
+        let manual = g.manual.take().is_some();
         if let Some(r) = g.running.take() {
-            tracing::info!(schedule = %r.schedule, "scheduled show stopped by hand; holding until the slot ends");
-            g.paused = Some(r.schedule);
+            tracing::info!(schedule = %r.schedule, "show stopped by hand; holding the schedule until the slot ends");
+            g.paused = Some(if r.schedule == NOW_ID {
+                HOLD_ANY.into()
+            } else {
+                r.schedule
+            });
+        } else if manual {
+            g.paused = Some(HOLD_ANY.into());
         }
+    }
+
+    /// Play a playlist now, from the top, on `player` ("" = lights only).
+    /// The caller stops whatever is playing; the runner starts the first song.
+    pub fn play_playlist(&self, playlist: &str, player: &str) {
+        let mut g = self.inner.lock().unwrap();
+        let key = format!("{NOW_ID}/{playlist}");
+        g.cursor.remove(&key);
+        g.order.remove(&key);
+        g.manual = Some((playlist.to_string(), player.to_string()));
+        g.running = None; // being replaced on purpose, not a failure
+        g.paused = None;
+        g.retry_at = None;
+        tracing::info!(%playlist, %player, "playlist started by hand");
+    }
+
+    /// Something else was played by hand: a playlist started by hand ends.
+    pub fn cancel_manual(&self) {
+        let mut g = self.inner.lock().unwrap();
+        if g.manual.take().is_some() && g.running.as_ref().is_some_and(|r| r.schedule == NOW_ID) {
+            g.running = None;
+        }
+    }
+
+    /// Skip to the next song of whatever playlist is playing. The caller
+    /// stops the current song; the runner starts the next one.
+    pub fn skip(&self) -> bool {
+        let mut g = self.inner.lock().unwrap();
+        g.retry_at = None;
+        g.running.take().is_some()
     }
 
     /// Undo `stopped_by_hand`: the schedule carries on at its next tick.
@@ -203,13 +257,33 @@ pub async fn run(project: Project, engine: Engine, show: ShowMode, sched: Schedu
     }
 }
 
+/// Stop what's playing, wait for the lights to stop, then let the runner
+/// start the next thing right away (Play now on a playlist, Skip).
+pub async fn stop_then_step(
+    project: &Project,
+    engine: &Engine,
+    show: &ShowMode,
+    sched: &Scheduler,
+) {
+    show.stop().await;
+    for _ in 0..50 {
+        if engine.snapshot().state == "idle" {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    step(project, engine, show, sched).await;
+}
+
 enum Next {
     Nothing,
     Stop,
     Play {
         schedule: String,
         playlist: String,
+        key: String,
         index: usize,
+        total: usize,
         sequence: String,
         player: Option<String>,
     },
@@ -224,7 +298,9 @@ pub async fn step(project: &Project, engine: &Engine, show: &ShowMode, sched: &S
         Next::Play {
             schedule,
             playlist,
+            key,
             index,
+            total,
             sequence,
             player,
         } => {
@@ -257,19 +333,22 @@ pub async fn step(project: &Project, engine: &Engine, show: &ShowMode, sched: &S
                 if let Some(err) = err {
                     let mut g = sched.inner.lock().unwrap();
                     g.report(format!("Skipped “{sequence}”: {err}"));
-                    g.cursor.insert(playlist, index + 1);
+                    g.cursor.insert(key, index + 1);
                     g.retry_at = Some(Instant::now() + RETRY);
                     return;
                 }
             }
             tracing::info!(%schedule, %playlist, %sequence, player = ?used_player, "scheduled show: playing");
             let mut g = sched.inner.lock().unwrap();
-            g.cursor.insert(playlist.clone(), index + 1);
+            g.cursor.insert(key.clone(), index + 1);
             g.running = Some(Running {
                 schedule,
                 playlist,
                 sequence,
                 player: used_player,
+                position: index + 1,
+                total,
+                key,
                 index,
                 started: Instant::now(),
                 seen_playing: false,
@@ -296,7 +375,33 @@ fn decide(project: &Project, engine: &Engine, show: &ShowMode, sched: &Scheduler
             }
         };
     let (now, site) = local_now(&st);
-    let slot = current(&scheds, now, site).cloned();
+    let scheduled = current(&scheds, now, site).cloned();
+    // Stop during a playlist started by hand holds the slot that's on now.
+    if g.paused.as_deref() == Some(HOLD_ANY) {
+        match &scheduled {
+            Some(s) => g.paused = Some(s.id.clone()),
+            None => g.paused = None,
+        }
+    }
+    // A playlist started by hand outranks the schedule.
+    let slot = match &g.manual {
+        Some((pl, player)) => Some(Schedule {
+            id: NOW_ID.into(),
+            playlist: pl.clone(),
+            rrule: String::new(),
+            start: marquee_model::schedule::TimeAnchor::Clock {
+                hhmm: "00:00".into(),
+            },
+            end: marquee_model::schedule::TimeAnchor::Clock {
+                hhmm: "00:00".into(),
+            },
+            priority: i32::MAX,
+            curfew: None,
+            enabled: true,
+            player: Some(player.clone()),
+        }),
+        None => scheduled,
+    };
     let eng = engine.snapshot();
 
     // Follow what we started.
@@ -350,7 +455,7 @@ fn decide(project: &Project, engine: &Engine, show: &ShowMode, sched: &Scheduler
                 r.sequence
             ));
             g.music_off_until = Some(Instant::now() + MUSIC_BACKOFF);
-            g.cursor.insert(r.playlist.clone(), r.index); // same song again, lights only
+            g.cursor.insert(r.key.clone(), r.index); // same song again, lights only
         } else {
             g.report(format!("“{}” stopped before it started.", r.sequence));
             g.retry_at = Some(Instant::now() + RETRY);
@@ -361,12 +466,17 @@ fn decide(project: &Project, engine: &Engine, show: &ShowMode, sched: &Scheduler
     }
     g.retry_at = None;
 
+    let manual = slot.id == NOW_ID;
     let Some(pl) = playlists.iter().find(|p| p.id == slot.playlist) else {
         g.report(format!(
             "A time slot plays a playlist that no longer exists ({}).",
             slot.playlist
         ));
-        g.retry_at = Some(Instant::now() + Duration::from_secs(60));
+        if manual {
+            g.manual = None;
+        } else {
+            g.retry_at = Some(Instant::now() + Duration::from_secs(60));
+        }
         return Next::Nothing;
     };
     let items: Vec<&str> = pl
@@ -382,13 +492,19 @@ fn decide(project: &Project, engine: &Engine, show: &ShowMode, sched: &Scheduler
             "The playlist “{}” has no sequences in it.",
             pl.name
         ));
-        g.retry_at = Some(Instant::now() + Duration::from_secs(60));
+        if manual {
+            g.manual = None;
+        } else {
+            g.retry_at = Some(Instant::now() + Duration::from_secs(60));
+        }
         return Next::Nothing;
     }
+    // Each time slot (and Play now) keeps its own place in a playlist.
+    let key = format!("{}/{}", slot.id, pl.id);
 
     let order_ok = g
         .order
-        .get(&pl.id)
+        .get(&key)
         .map(|o| o.len() == items.len())
         .unwrap_or(false);
     if !order_ok {
@@ -397,20 +513,25 @@ fn decide(project: &Project, engine: &Engine, show: &ShowMode, sched: &Scheduler
         } else {
             (0..items.len()).collect()
         };
-        g.order.insert(pl.id.clone(), o);
-        g.cursor.insert(pl.id.clone(), 0);
+        g.order.insert(key.clone(), o);
+        g.cursor.insert(key.clone(), 0);
     }
-    let mut pos = *g.cursor.get(&pl.id).unwrap_or(&0);
+    let mut pos = *g.cursor.get(&key).unwrap_or(&0);
     if pos >= items.len() {
         if !pl.repeat {
+            if manual {
+                tracing::info!(playlist = %pl.id, "playlist played through");
+                g.manual = None;
+                g.cursor.remove(&key);
+            }
             return Next::Nothing; // played through once; wait for the slot to end
         }
         pos = 0;
         if pl.shuffle {
-            g.order.insert(pl.id.clone(), shuffled(items.len()));
+            g.order.insert(key.clone(), shuffled(items.len()));
         }
     }
-    let sequence = items[g.order[&pl.id][pos]].to_string();
+    let sequence = items[g.order[&key][pos]].to_string();
 
     let music_ok = g
         .music_off_until
@@ -431,7 +552,9 @@ fn decide(project: &Project, engine: &Engine, show: &ShowMode, sched: &Scheduler
     Next::Play {
         schedule: slot.id.clone(),
         playlist: pl.id.clone(),
+        key,
         index: pos,
+        total: items.len(),
         sequence,
         player,
     }
