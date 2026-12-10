@@ -8,6 +8,8 @@
 
   let { children } = $props();
   let devices = $state<any[]>([]);
+  // The guest page stands alone: no header, navigation, controls or API token.
+  const guest = $derived(page.url.pathname === '/guest' || page.url.pathname.startsWith('/guest/'));
 
   // Everyday work first (play, make sequences, schedule), then one-time setup.
   const nav = [
@@ -22,6 +24,7 @@
   ];
 
   onMount(async () => {
+    if (guest) return;
     live.connect();
     if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('/sw.js');
     devices = (await api('/api/devices').catch(() => [])).filter((d: any) => d.config?.kind !== 'audio');
@@ -32,6 +35,9 @@
   }
 </script>
 
+{#if guest}
+  {@render children()}
+{:else}
 <header>
   <div class="bar">
     <a class="brand" href="/">Marquee</a>
@@ -54,6 +60,7 @@
 </header>
 
 <main>{@render children()}</main>
+{/if}
 
 <style>
   header { position: sticky; top: 0; z-index: 10; background: linear-gradient(var(--sky) 80%, transparent); }

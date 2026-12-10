@@ -135,6 +135,8 @@ pub fn router(state: AppState) -> Router {
                 Json(json!({"ok": true, "version": crate::updates::VERSION, "commit": crate::updates::COMMIT}))
             }),
         )
+        // The guest page is public on purpose: what's playing and when, nothing else.
+        .route("/api/guest", get(guest))
         // Speakers can't send the API token; media links carry their own key.
         .route("/media/:key/:file", get(media))
         .merge(api)
@@ -856,6 +858,94 @@ async fn schedule_status(State(s): State<AppState>) -> R<Json<Value>> {
         "problem": snap.problem,
         "default_player": default_player,
         "default_player_name": player_name(&default_player),
+    })))
+}
+
+/// Everything the view-only guest page shows, and nothing else: no device,
+/// speaker or network details, no controls.
+async fn guest(State(s): State<AppState>) -> R<Json<Value>> {
+    use crate::calendar::{active_until, current, next_start, windows_on};
+    let st = s.project.settings()?;
+    let scheds = s.project.schedules()?;
+    let playlists = s.project.playlists()?;
+    let (now, site) = crate::showrunner::local_now(&st);
+    let now_ms = chrono::Utc::now().timestamp_millis();
+    let to_ms = |t: chrono::NaiveDateTime| {
+        ((now_ms + (t - now).num_milliseconds()) as f64 / 1000.0).round() as i64 * 1000
+    };
+    let pl_name = |id: &str| {
+        playlists
+            .iter()
+            .find(|p| p.id == id)
+            .map(|p| p.name.clone())
+            .unwrap_or_else(|| id.to_string())
+    };
+
+    let e = s.engine.snapshot();
+    let snap = s.scheduler.snapshot();
+    let playing = e.state == "playing";
+    let from_playlist = snap
+        .running
+        .as_ref()
+        .filter(|r| playing && e.sequence.as_deref() == Some(r.sequence.as_str()));
+    // A few colours from the lights right now, for a glow on the page.
+    let colors: Vec<String> = if playing {
+        e.live
+            .values()
+            .filter_map(|v| v.first())
+            .filter(|c| (c.r as u16 + c.g as u16 + c.b as u16) > 30)
+            .take(24)
+            .map(|c| format!("#{:02x}{:02x}{:02x}", c.r, c.g, c.b))
+            .collect()
+    } else {
+        vec![]
+    };
+    let now_playing = playing.then(|| {
+        json!({
+            "title": e.sequence,
+            "position_ms": e.position_ms,
+            "duration_ms": e.duration_ms,
+            "paused": e.paused,
+            "with_music": e.mode.as_deref() == Some("show"),
+            "playlist": from_playlist.map(|r| pl_name(&r.playlist)),
+            "song": from_playlist.map(|r| r.position),
+            "songs": from_playlist.map(|r| r.total),
+            "next": from_playlist.and_then(|_| s.scheduler.peek_next(&playlists)),
+        })
+    });
+
+    let show_on = current(&scheds, now, site).map(|sc| {
+        json!({"playlist": pl_name(&sc.playlist),
+               "until_ms": active_until(&scheds, now, site).map(to_ms)})
+    });
+    let next_show = next_start(&scheds, now, site)
+        .map(|(at, sc)| json!({"playlist": pl_name(&sc.playlist), "at_ms": to_ms(at)}));
+
+    // Seven days of show windows, starting today.
+    let midnight = now.date().and_time(chrono::NaiveTime::MIN);
+    let week: Vec<Value> = (0..7)
+        .map(|d| {
+            let date = now.date() + chrono::Duration::days(d);
+            let day0 = midnight + chrono::Duration::days(d);
+            let shows: Vec<Value> = windows_on(&scheds, date, site)
+                .into_iter()
+                .map(|(sc, a, b)| {
+                    let at = |m: f64| to_ms(day0 + chrono::Duration::seconds((m * 60.0) as i64));
+                    json!({"playlist": pl_name(&sc.playlist), "start_ms": at(a), "end_ms": at(b)})
+                })
+                .collect();
+            json!({"date": date.to_string(), "day_ms": to_ms(day0), "shows": shows})
+        })
+        .collect();
+
+    Ok(Json(json!({
+        "server_ms": now_ms,
+        "utc_offset_min": site.utc_offset_min,
+        "playing": now_playing,
+        "colors": colors,
+        "show_on": show_on,
+        "next_show": next_show,
+        "week": week,
     })))
 }
 

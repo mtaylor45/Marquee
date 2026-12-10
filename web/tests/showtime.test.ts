@@ -31,3 +31,21 @@ test('when, by the server calendar day', () => {
   assert.equal(fmtWhen(at(11, 16, 58), now, EST), 'Fri at 4:58 PM');
   assert.equal(fmtWhen(at(25, 17, 0), now, EST), 'Dec 25 at 5:00 PM');
 });
+
+import { prettyTitle, fmtRange, weekSpan } from '../src/lib/showtime.ts';
+
+test('pretty titles', () => {
+  assert.equal(prettyTitle('carol-of-the-bells'), 'Carol of the Bells');
+  assert.equal(prettyTitle('wizards_in_winter'), 'Wizards in Winter');
+  assert.equal(prettyTitle('The Hogwarts March'), 'The Hogwarts March');
+  assert.equal(prettyTitle(null), '');
+});
+
+test('ranges and the week span', () => {
+  const day = Date.UTC(2026, 11, 10, 5); // midnight EST
+  const at = (h: number, m = 0) => day + (h * 60 + m) * 60_000;
+  assert.equal(fmtRange(at(16, 58), at(22), EST), '4:58 – 10:00 PM');
+  assert.equal(fmtRange(at(23), at(25), EST), '11:00 PM – 1:00 AM');
+  assert.deepEqual(weekSpan([{ day_ms: day, shows: [{ start_ms: at(16, 58), end_ms: at(22) }] }]), [16 * 60, 23 * 60]);
+  assert.deepEqual(weekSpan([{ day_ms: day, shows: [] }]), [16 * 60, 23 * 60]);
+});

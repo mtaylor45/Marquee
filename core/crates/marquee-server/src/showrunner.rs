@@ -170,6 +170,34 @@ impl Scheduler {
         g.music_off_until = None;
     }
 
+    /// The song the running playlist plays next, if it's known: `None` at
+    /// the end of a playlist that doesn't repeat (or reshuffles).
+    pub fn peek_next(&self, playlists: &[marquee_model::Playlist]) -> Option<String> {
+        let g = self.inner.lock().unwrap();
+        let r = g.running.as_ref()?;
+        let pl = playlists.iter().find(|p| p.id == r.playlist)?;
+        let items: Vec<&str> = pl
+            .items
+            .iter()
+            .filter_map(|i| match i {
+                PlaylistItem::Sequence { name } => Some(name.as_str()),
+                _ => None,
+            })
+            .collect();
+        let order = g.order.get(&r.key)?;
+        if order.len() != items.len() {
+            return None;
+        }
+        let mut pos = *g.cursor.get(&r.key)?;
+        if pos >= items.len() {
+            if !pl.repeat || pl.shuffle {
+                return None;
+            }
+            pos = 0;
+        }
+        items.get(*order.get(pos)?).map(|s| s.to_string())
+    }
+
     pub fn snapshot(&self) -> Snapshot {
         let g = self.inner.lock().unwrap();
         Snapshot {
