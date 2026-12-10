@@ -1041,3 +1041,57 @@ async fn about_reports_the_build_and_refuses_updates_without_the_service() {
         assert!(!p.root.join("update").join("request").exists());
     }
 }
+
+#[tokio::test]
+async fn guest_view_is_public_and_shows_nothing_private() {
+    let (app, p, _d) = setup(Some("s3cret"));
+    let now = chrono::Local::now();
+    let hhmm = |m: i64| {
+        (now + chrono::Duration::minutes(m))
+            .format("%H:%M")
+            .to_string()
+    };
+    p.save_schedules(&[marquee_model::Schedule {
+        id: "evening".into(),
+        playlist: "nightly".into(),
+        rrule: "FREQ=DAILY".into(),
+        start: marquee_model::schedule::TimeAnchor::Clock { hhmm: hhmm(30) },
+        end: marquee_model::schedule::TimeAnchor::Clock { hhmm: hhmm(90) },
+        priority: 0,
+        curfew: None,
+        enabled: true,
+        player: Some("secret_speaker".into()),
+    }])
+    .unwrap();
+
+    // No token needed, even when the rest of the API needs one.
+    let (code, b) = call(&app, "GET", "/api/guest", None).await;
+    assert_eq!(code, StatusCode::OK);
+    let v = js(&b);
+    assert!(v["playing"].is_null());
+    assert_eq!(v["week"].as_array().unwrap().len(), 7);
+    let shows: Vec<&Value> = v["week"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .flat_map(|d| d["shows"].as_array().unwrap())
+        .collect();
+    assert!(shows.len() >= 6, "a show each day");
+    assert_eq!(shows[0]["playlist"], "Nightly");
+    if now.format("%H:%M").to_string().as_str() < "22:20" {
+        assert_eq!(v["next_show"]["playlist"], "Nightly");
+    }
+    // No speakers, devices or tokens.
+    let text = String::from_utf8(b).unwrap();
+    for private in ["secret_speaker", "s3cret", "device", "player"] {
+        assert!(
+            !text.contains(private),
+            "guest view leaks {private}: {text}"
+        );
+    }
+    // And it can't change anything.
+    assert_eq!(
+        call(&app, "POST", "/api/guest", Some(json!({}))).await.0,
+        StatusCode::METHOD_NOT_ALLOWED
+    );
+}

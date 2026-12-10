@@ -67,6 +67,26 @@
     catch (e) { error = (e as Error).message; }
   }
 
+  // Share the view-only guest page. Clipboard needs HTTPS or localhost, so
+  // on a plain-http home network fall back to an old-style copy, and failing
+  // that show the link to copy by hand.
+  let shared = $state<'' | 'copied' | 'manual'>('');
+  const guestUrl = () => `${location.origin}/guest`;
+  async function shareGuest() {
+    const url = guestUrl();
+    let ok = false;
+    try { await navigator.clipboard.writeText(url); ok = true; } catch { /* not a secure context */ }
+    if (!ok) {
+      const t = document.createElement('textarea');
+      t.value = url; t.setAttribute('readonly', ''); t.style.position = 'fixed'; t.style.opacity = '0';
+      document.body.append(t); t.select();
+      try { ok = document.execCommand('copy'); } catch { ok = false; }
+      t.remove();
+    }
+    shared = ok ? 'copied' : 'manual';
+    if (ok) setTimeout(() => (shared = ''), 2500);
+  }
+
   async function play(name: string) {
     error = '';
     try { await api('/api/play', { method: 'POST', json: { sequence: name, player: player || null } }); }
@@ -98,6 +118,13 @@
     <h1>Nothing is playing</h1>
     <p class="muted">Pick a playlist or a sequence to start the show now, or let the schedule start it.</p>
   {/if}
+  <div class="share">
+    <button onclick={shareGuest}>{shared === 'copied' ? 'Link copied' : 'Share guest link'}</button>
+    <span class="muted">A view-only page for neighbours and guests: what's playing and show times.</span>
+    {#if shared === 'manual'}
+      <input readonly value={guestUrl()} aria-label="Guest link" onfocus={(e) => (e.target as HTMLInputElement).select()} />
+    {/if}
+  </div>
 </section>
 
 {#if error}<p role="alert" class="err">{error}</p>{/if}
@@ -188,6 +215,9 @@
   h3 { margin: 1.25rem 0 .25rem; font-size: .85rem; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
   .from { margin: -.25rem 0 .25rem; color: var(--bulb); }
   .buttons { display: flex; gap: .6rem; flex-wrap: wrap; }
+  .share { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem .8rem; margin-top: 1rem; padding-top: .9rem; border-top: 1px solid var(--line); font-size: .85rem; }
+  .share input { flex-basis: 100%; }
+  .share button { min-height: 36px; padding: .3rem .8rem; font-size: .9rem; }
   .player { display: grid; gap: .3rem; margin-bottom: 1rem; color: var(--muted); max-width: 420px; }
   .setup { background: var(--panel); border-radius: var(--r-lg); padding: 1.25rem; border-left: 4px solid var(--bulb); }
   .setup-head { display: flex; justify-content: space-between; align-items: baseline; gap: 1rem; flex-wrap: wrap; }

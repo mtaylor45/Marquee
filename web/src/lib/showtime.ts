@@ -55,3 +55,38 @@ export function fmtOffset(offsetMin: number): string {
   const a = Math.abs(offsetMin);
   return `UTC${sign}${Math.floor(a / 60)}${a % 60 ? `:${String(a % 60).padStart(2, '0')}` : ''}`;
 }
+
+const SMALL = new Set(['a', 'an', 'and', 'at', 'by', 'for', 'in', 'of', 'on', 'or', 'the', 'to', 'with']);
+
+/** "carol-of-the-bells" → "Carol of the Bells"; names with capitals or spaces are kept. */
+export function prettyTitle(name: string | null | undefined): string {
+  if (!name) return '';
+  if (/[A-Z ]/.test(name)) return name.replace(/_/g, ' ');
+  return name
+    .split(/[-_]+/)
+    .filter(Boolean)
+    .map((w, i) => (i > 0 && SMALL.has(w) ? w : w[0].toUpperCase() + w.slice(1)))
+    .join(' ');
+}
+
+/** "4:58 – 10:00 PM", or "11:00 PM – 1:00 AM". */
+export function fmtRange(startMs: number, endMs: number, offsetMin: number): string {
+  const a = fmtClock(startMs, offsetMin), b = fmtClock(endMs, offsetMin);
+  const [ah, ap] = a.split(' '), [, bp] = b.split(' ');
+  return ap === bp ? `${ah} – ${b}` : `${a} – ${b}`;
+}
+
+/**
+ * The span of a week of show windows, as minutes after each day's midnight,
+ * widened to whole hours with a little room: [from, to]. Defaults to the
+ * evening when there are no shows.
+ */
+export function weekSpan(week: { day_ms: number; shows: { start_ms: number; end_ms: number }[] }[]): [number, number] {
+  let lo = Infinity, hi = -Infinity;
+  for (const d of week) for (const s of d.shows) {
+    lo = Math.min(lo, (s.start_ms - d.day_ms) / MIN);
+    hi = Math.max(hi, (s.end_ms - d.day_ms) / MIN);
+  }
+  if (!isFinite(lo)) return [16 * 60, 23 * 60];
+  return [Math.max(0, Math.floor(lo / 60 - 0.5) * 60), Math.min(30 * 60, Math.ceil(hi / 60 + 0.5) * 60)];
+}
