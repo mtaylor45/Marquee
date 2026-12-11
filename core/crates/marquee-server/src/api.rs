@@ -279,6 +279,18 @@ async fn get_settings(State(s): State<AppState>) -> R<Json<Settings>> {
 }
 async fn put_settings(State(s): State<AppState>, Json(mut new): Json<Settings>) -> R<Json<Value>> {
     let old = s.project.settings()?;
+    new.time_zone = new
+        .time_zone
+        .map(|z| z.trim().to_string())
+        .filter(|z| !z.is_empty());
+    if let Some(z) = &new.time_zone {
+        if z.parse::<chrono_tz::Tz>().is_err() {
+            return Err(ApiError(
+                StatusCode::BAD_REQUEST,
+                format!("unknown time zone {z:?}; use a name like America/New_York"),
+            ));
+        }
+    }
     if let (Some(n), Some(o)) = (new.music_assistant.as_mut(), old.music_assistant.as_ref()) {
         if n.token == "********" {
             n.token = o.token.clone();
@@ -845,7 +857,11 @@ async fn schedule_status(State(s): State<AppState>) -> R<Json<Value>> {
     Ok(Json(json!({
         "server_ms": now_ms,
         "utc_offset_min": site.utc_offset_min,
-        "time_zone": crate::showrunner::time_zone_name(),
+        "time_zone": crate::showrunner::time_zone_name(&st),
+        // Server on UTC with no zone chosen: shows run at UTC clock times.
+        "time_zone_unset": st.time_zone.as_deref().unwrap_or("").trim().is_empty()
+            && crate::showrunner::host_is_utc(),
+        "host_time_zone": crate::showrunner::host_time_zone(),
         "active": active,
         "next": next,
         "running": snap.running.as_ref().map(|r| {
@@ -941,6 +957,7 @@ async fn guest(State(s): State<AppState>) -> R<Json<Value>> {
     Ok(Json(json!({
         "server_ms": now_ms,
         "utc_offset_min": site.utc_offset_min,
+        "time_zone": crate::showrunner::time_zone_name(&st),
         "playing": now_playing,
         "colors": colors,
         "show_on": show_on,

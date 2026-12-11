@@ -18,6 +18,10 @@ use marquee_model::{Device, Layout, Playlist, Schedule, Sequence, Trigger};
 pub struct Settings {
     pub latitude: f64,
     pub longitude: f64,
+    /// IANA time zone for schedules and the show clock ("America/New_York").
+    /// Daylight saving follows it. Unset means the server's own time zone.
+    #[serde(default)]
+    pub time_zone: Option<String>,
     /// UTC offset in minutes for schedule evaluation (DST handled by the host TZ if `use_local_tz`).
     #[serde(default)]
     pub utc_offset_min: i32,
@@ -75,6 +79,7 @@ impl Default for Settings {
         Self {
             latitude: 40.0,
             longitude: -75.0,
+            time_zone: None,
             utc_offset_min: 0,
             use_local_tz: true,
             strobe_cap_hz: 4.0,

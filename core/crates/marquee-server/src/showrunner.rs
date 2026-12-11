@@ -17,7 +17,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use chrono::{Local, NaiveDateTime, Offset};
+use chrono::{DateTime, Local, NaiveDateTime, Offset, Utc};
 use serde::Serialize;
 
 use marquee_model::schedule::PlaylistItem;
@@ -208,18 +208,31 @@ impl Scheduler {
     }
 }
 
+/// The time zone set in Settings, if it names a real one.
+pub fn configured_zone(st: &Settings) -> Option<chrono_tz::Tz> {
+    st.time_zone
+        .as_deref()
+        .map(str::trim)
+        .filter(|z| !z.is_empty())
+        .and_then(|z| z.parse().ok())
+}
+
 /// Local wall-clock time and the site for schedule maths.
 pub fn local_now(st: &Settings) -> (NaiveDateTime, Site) {
-    let now = Local::now();
-    let offset = if st.use_local_tz {
-        now.offset().fix().local_minus_utc() / 60
+    local_at(st, Utc::now())
+}
+
+/// [`local_now`] for a given instant.
+pub fn local_at(st: &Settings, utc: DateTime<Utc>) -> (NaiveDateTime, Site) {
+    let (naive, offset) = if let Some(tz) = configured_zone(st) {
+        let t = utc.with_timezone(&tz);
+        (t.naive_local(), t.offset().fix().local_minus_utc() / 60)
+    } else if st.use_local_tz {
+        let t = utc.with_timezone(&Local);
+        (t.naive_local(), t.offset().fix().local_minus_utc() / 60)
     } else {
-        st.utc_offset_min
-    };
-    let naive = if st.use_local_tz {
-        now.naive_local()
-    } else {
-        now.naive_utc() + chrono::Duration::minutes(offset as i64)
+        let off = st.utc_offset_min;
+        (utc.naive_utc() + chrono::Duration::minutes(off as i64), off)
     };
     (
         naive,
@@ -231,8 +244,21 @@ pub fn local_now(st: &Settings) -> (NaiveDateTime, Site) {
     )
 }
 
-/// The server's time zone name, for display ("America/New_York").
-pub fn time_zone_name() -> Option<String> {
+/// The time zone schedules run in, for display: the one set in Settings,
+/// else the server's.
+pub fn time_zone_name(st: &Settings) -> Option<String> {
+    configured_zone(st)
+        .map(|z| z.name().to_string())
+        .or_else(host_time_zone)
+}
+
+/// True when the server runs on UTC, which is rarely what a show wants.
+pub fn host_is_utc() -> bool {
+    Local::now().offset().fix().local_minus_utc() == 0
+}
+
+/// The server's own time zone name ("Etc/UTC", "America/New_York").
+pub fn host_time_zone() -> Option<String> {
     if let Ok(tz) = std::env::var("TZ") {
         let tz = tz.trim_start_matches(':').to_string();
         if !tz.is_empty() {
@@ -585,5 +611,78 @@ fn decide(project: &Project, engine: &Engine, show: &ShowMode, sched: &Scheduler
         total: items.len(),
         sequence,
         player,
+    }
+}
+
+#[cfg(test)]
+mod tz_tests {
+    use super::*;
+    use crate::calendar::{active, anchor_minutes};
+    use chrono::TimeZone;
+    use marquee_model::schedule::TimeAnchor;
+
+    fn settings(zone: Option<&str>) -> Settings {
+        Settings {
+            latitude: 39.1323,
+            longitude: -77.708,
+            time_zone: zone.map(String::from),
+            ..Settings::default()
+        }
+    }
+
+    #[test]
+    fn configured_zone_wins_and_follows_daylight_saving() {
+        let st = settings(Some("America/New_York"));
+        // 23:00 UTC in December is 18:00 Eastern Standard Time.
+        let (t, site) = local_at(&st, Utc.with_ymd_and_hms(2026, 12, 11, 23, 0, 0).unwrap());
+        assert_eq!(t.format("%Y-%m-%d %H:%M").to_string(), "2026-12-11 18:00");
+        assert_eq!(site.utc_offset_min, -300);
+        // 22:00 UTC in July is 18:00 Eastern Daylight Time.
+        let (t, site) = local_at(&st, Utc.with_ymd_and_hms(2026, 7, 4, 22, 0, 0).unwrap());
+        assert_eq!(t.format("%H:%M").to_string(), "18:00");
+        assert_eq!(site.utc_offset_min, -240);
+        assert_eq!(time_zone_name(&st).as_deref(), Some("America/New_York"));
+    }
+
+    #[test]
+    fn unknown_or_blank_zone_falls_back() {
+        assert!(configured_zone(&settings(Some("Mars/Olympus"))).is_none());
+        assert!(configured_zone(&settings(Some("  "))).is_none());
+        let mut st = settings(None);
+        st.use_local_tz = false;
+        st.utc_offset_min = -300;
+        let (t, _) = local_at(&st, Utc.with_ymd_and_hms(2026, 12, 11, 23, 0, 0).unwrap());
+        assert_eq!(t.format("%H:%M").to_string(), "18:00");
+    }
+
+    #[test]
+    fn evening_show_runs_at_eastern_clock_time() {
+        let st = settings(Some("America/New_York"));
+        let sched = Schedule {
+            id: "s".into(),
+            playlist: "p".into(),
+            rrule: "FREQ=DAILY".into(),
+            start: TimeAnchor::Clock {
+                hhmm: "18:00".into(),
+            },
+            end: TimeAnchor::Clock {
+                hhmm: "22:00".into(),
+            },
+            priority: 0,
+            curfew: None,
+            enabled: true,
+            player: None,
+        };
+        // 18:30 Eastern (23:30 UTC): on. 18:30 UTC (13:30 Eastern): off.
+        let (t, site) = local_at(&st, Utc.with_ymd_and_hms(2026, 12, 11, 23, 30, 0).unwrap());
+        assert!(active(&sched, t, site));
+        let (t, site) = local_at(&st, Utc.with_ymd_and_hms(2026, 12, 11, 18, 30, 0).unwrap());
+        assert!(!active(&sched, t, site));
+        // Sunset at 39.13 N, 77.71 W in mid-December is about 16:45 Eastern.
+        let sunset = anchor_minutes(&TimeAnchor::Sunset { offset_min: 0 }, t.date(), site).unwrap();
+        assert!(
+            (16.0 * 60.0..17.25 * 60.0).contains(&sunset),
+            "sunset {sunset}"
+        );
     }
 }

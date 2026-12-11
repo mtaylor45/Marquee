@@ -72,6 +72,9 @@
       {:else}
         <p class="muted">No shows scheduled. <a href="/schedule">Set one up</a>.</p>
       {/if}
+      {#if st.time_zone_unset}
+        <p class="warn" role="status">The server's clock is on UTC, so shows run at UTC times. <a href="/settings#time-zone">Set your time zone</a>.</p>
+      {/if}
       {#if st.problem}
         <p class="warn" role="status">{st.problem.message}</p>
       {/if}
