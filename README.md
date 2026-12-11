@@ -279,7 +279,7 @@ Every option is a command-line flag or an environment variable.
 | `MARQUEE_SRC` | | working directory | The git checkout Marquee was built from, for the About page's update check |
 | `MARQUEE_CATALOG` | | none | An extra catalog folder (ecosystems, models, scene collections) shared by several projects |
 | `RUST_LOG` | | | Log level, e.g. `info` or `marquee_server=debug` |
-| `TZ` | | host | Time zone for the schedule |
+| `TZ` | | host | Server time zone, used for the schedule when Settings leaves the time zone unset |
 
 ### In the app
 
@@ -287,7 +287,11 @@ Most configuration happens in the web app and is saved in the project
 folder:
 
 1. **Settings → Location and safety.** Set your latitude and longitude, or
-   use *Use this device's location*, so sunset times are right. Set the
+   use *Use this device's location*, so sunset times are right. Choose the
+   **time zone** (that button fills it in too): clock times, sunset times
+   and the show clock use it, with daylight saving. Left unset, Marquee uses
+   the server's time zone. Many Linux servers run on UTC, and then the app
+   warns you and suggests the browser's zone. Set the
    flashing limit (4 per second by default, never above 8) and the master
    brightness.
 2. **Settings → Music Assistant** (optional). Enter Music Assistant's
