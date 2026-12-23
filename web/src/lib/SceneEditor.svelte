@@ -2,6 +2,7 @@
   // Form for creating or editing one scene. Saving is the parent's job.
   import { BRIGHTNESS_KEYS, SCENE_EFFECTS, problems, removeColor, setLookType, type SceneInput } from '#lib/sceneEdit';
   import { motionLabel, pct, ROLE_NAMES } from '#lib/scenes';
+  import Icon from './Icon.svelte';
 
   let { value = $bindable(), title, saving = false, error = '', onsave, oncancel }: {
     value: SceneInput;
@@ -42,13 +43,11 @@
   }
 </script>
 
-<form class="editor" onsubmit={submit} aria-labelledby="{uid}-h" novalidate>
-  <h2 id="{uid}-h">{title}</h2>
-
+<form class="editor" onsubmit={submit} aria-label={title} novalidate>
   <div class="grid">
-    <label>Name <input bind:value={value.name} required maxlength="80" aria-invalid={tried && !value.name.trim()} /></label>
+    <label>Name <input class="input" bind:value={value.name} required maxlength="80" aria-invalid={tried && !value.name.trim()} /></label>
     <label>Mood <span class="hint">(words separated by commas)</span>
-      <input value={value.mood.join(', ')} onchange={(e) => (value.mood = (e.target as HTMLInputElement).value.split(',').map((m) => m.trim()).filter(Boolean))} placeholder="cosy, warm, festive" />
+      <input class="input" value={value.mood.join(', ')} onchange={(e) => (value.mood = (e.target as HTMLInputElement).value.split(',').map((m) => m.trim()).filter(Boolean))} placeholder="cosy, warm, festive" />
     </label>
   </div>
   <label>Description <textarea bind:value={value.description} rows="2" placeholder="One line people see in the scene picker"></textarea></label>
@@ -60,29 +59,29 @@
       {#each value.colors as c, i}
         <li>
           <input type="color" value={c.hex.toLowerCase()} oninput={(e) => setHex(i, (e.target as HTMLInputElement).value)} aria-label="Colour {i + 1}" />
-          <input class="cname" bind:value={c.name} placeholder={c.hex} aria-label="Name of colour {i + 1}" />
+          <input class="input cname" bind:value={c.name} placeholder={c.hex} aria-label="Name of colour {i + 1}" />
           <code>{up(c.hex)}</code>
-          <label class="check" title="Used only between brighter colours on pixel lights, never as a fill"><input type="checkbox" checked={value.unlit.includes(up(c.hex))} onchange={() => (value.unlit = toggleIn(value.unlit, c.hex))} /> Dark</label>
+          <label class="check" title="Used only between brighter colours on pixel lights, never as a fill"><input type="checkbox" checked={value.unlit.includes(up(c.hex))} onchange={() => (value.unlit = toggleIn(value.unlit, c.hex))} /> Dark gap</label>
           <span class="row-actions">
-            <button type="button" class="small" disabled={i === 0} onclick={() => move(i, -1)} aria-label="Move colour {i + 1} up">↑</button>
-            <button type="button" class="small" disabled={i === value.colors.length - 1} onclick={() => move(i, 1)} aria-label="Move colour {i + 1} down">↓</button>
-            <button type="button" class="small" disabled={value.colors.length === 1} onclick={() => (value = removeColor(value, i))} aria-label="Remove colour {i + 1}">Remove</button>
+            <button type="button" class="icon-btn" disabled={i === 0} onclick={() => move(i, -1)} aria-label="Move colour {i + 1} up"><Icon name="arrow-up" /></button>
+            <button type="button" class="icon-btn" disabled={i === value.colors.length - 1} onclick={() => move(i, 1)} aria-label="Move colour {i + 1} down"><Icon name="arrow-down" /></button>
+            <button type="button" class="icon-btn btn-destructive" disabled={value.colors.length === 1} onclick={() => (value = removeColor(value, i))} aria-label="Remove colour {i + 1}"><Icon name="trash" /></button>
           </span>
         </li>
       {/each}
     </ol>
-    <button type="button" class="small" onclick={() => value.colors.push({ name: '', hex: '#FFFFFF' })} disabled={value.colors.length >= 12}>Add a colour</button>
+    <button type="button" class="btn btn-sm add" onclick={() => value.colors.push({ name: '', hex: '#FFFFFF' })} disabled={value.colors.length >= 12}><Icon name="plus" />Add a colour</button>
   </fieldset>
 
   <fieldset>
     <legend>Movement and brightness</legend>
     <label class="range">Motion: <strong>{motionLabel(value.motion)}</strong>
-      <input type="range" min="0" max="1" step="0.05" bind:value={value.motion} />
+      <input class="slider" type="range" min="0" max="1" step="0.05" bind:value={value.motion} />
     </label>
     <div class="grid">
       {#each BRIGHTNESS_KEYS as b}
         <label class="range">{b.name}: <strong>{value.brightness[b.id] == null ? 'same as no role' : pct(value.brightness[b.id])}</strong>
-          <input type="range" min="0" max="1" step="0.05" value={value.brightness[b.id] ?? value.brightness.default ?? 0.8} oninput={(e) => (value.brightness[b.id] = Number((e.target as HTMLInputElement).value))} />
+          <input class="slider" type="range" min="0" max="1" step="0.05" value={value.brightness[b.id] ?? value.brightness.default ?? 0.8} oninput={(e) => (value.brightness[b.id] = Number((e.target as HTMLInputElement).value))} />
         </label>
       {/each}
     </div>
@@ -103,17 +102,17 @@
         </select>
       </label>
     </div>
-    <label class="check"><input type="checkbox" checked={!!value.looks.sparkle} onchange={(e) => (value.looks.sparkle = (e.target as HTMLInputElement).checked ? { type: 'twinkle', params: { density: 0.1 }, colors: [] } : null)} /> Add a sparkle layer on pixel lights</label>
+    <label class="check-row"><span>Add a sparkle layer on pixel lights</span><span class="switch"><input type="checkbox" checked={!!value.looks.sparkle} onchange={(e) => (value.looks.sparkle = (e.target as HTMLInputElement).checked ? { type: 'twinkle', params: { density: 0.1 }, colors: [] } : null)} /><span></span></span></label>
     {#if value.looks.sparkle}
       {@const sp = value.looks.sparkle}
       <div class="indent">
         <label class="range">Sparkle amount: <strong>{pct(Number(sp.params.density ?? 0.1))}</strong>
-          <input type="range" min="0.02" max="0.4" step="0.02" value={Number(sp.params.density ?? 0.1)} oninput={(e) => (sp.params = { ...sp.params, density: Number((e.target as HTMLInputElement).value) })} />
+          <input class="slider" type="range" min="0.02" max="0.4" step="0.02" value={Number(sp.params.density ?? 0.1)} oninput={(e) => (sp.params = { ...sp.params, density: Number((e.target as HTMLInputElement).value) })} />
         </label>
         <div class="chips" role="group" aria-label="Sparkle colours (none chosen means all)">
           <span class="hint">Sparkle colours:</span>
           {#each choices as c}
-            <button type="button" class="chip" aria-pressed={sp.colors.includes(up(c.hex))} onclick={() => (sp.colors = toggleIn(sp.colors, c.hex))}><span class="dot" style="background:{c.hex}"></span>{c.name || up(c.hex)}</button>
+            <button type="button" class="chip" aria-pressed={sp.colors.includes(up(c.hex))} onclick={() => (sp.colors = toggleIn(sp.colors, c.hex))}><span class="dot" style:background={c.hex}></span>{c.name || up(c.hex)}</button>
           {/each}
         </div>
       </div>
@@ -127,7 +126,7 @@
       <div class="chips" role="group" aria-label="{label} colours">
         <span class="role">{label}</span>
         {#each choices as c}
-          <button type="button" class="chip" aria-pressed={(value.roles[role] ?? []).includes(up(c.hex))} onclick={() => (value.roles[role] = toggleIn(value.roles[role] ?? [], c.hex))}><span class="dot" style="background:{c.hex}"></span>{c.name || up(c.hex)}</button>
+          <button type="button" class="chip" aria-pressed={(value.roles[role] ?? []).includes(up(c.hex))} onclick={() => (value.roles[role] = toggleIn(value.roles[role] ?? [], c.hex))}><span class="dot" style:background={c.hex}></span>{c.name || up(c.hex)}</button>
         {/each}
       </div>
     {/each}
@@ -136,36 +135,33 @@
   {#if tried && issues.length}<ul class="err" role="alert">{#each issues as m}<li>{m}</li>{/each}</ul>{/if}
   {#if error}<p class="err" role="alert">{error}</p>{/if}
   <div class="actions">
-    <button class="primary" disabled={saving}>{saving ? 'Saving…' : 'Save scene'}</button>
-    <button type="button" onclick={oncancel}>Cancel</button>
+    <button class="btn btn-prominent" disabled={saving}>{saving ? 'Saving…' : 'Save scene'}</button>
+    <button class="btn" type="button" onclick={oncancel}>Cancel</button>
   </div>
 </form>
 
 <style>
-  .editor { display: grid; gap: .9rem; background: var(--panel); border-radius: var(--r-lg); padding: 1rem 1.25rem; }
-  h2 { margin: 0; }
-  label { display: grid; gap: .25rem; color: var(--muted); }
-  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: .75rem; }
-  textarea { width: 100%; resize: vertical; font: inherit; }
-  fieldset { border: 1px solid var(--line); border-radius: var(--r-sm); padding: .6rem .8rem; display: grid; gap: .6rem; min-width: 0; }
-  legend { padding: 0 .3rem; color: var(--ink); }
-  .hint { font-size: .85rem; color: var(--muted); }
-  .colors { list-style: none; margin: 0; padding: 0; display: grid; gap: .4rem; }
-  .colors li { display: flex; gap: .5rem; align-items: center; flex-wrap: wrap; }
-  .colors input[type='color'] { width: 44px; height: 40px; padding: 2px; }
-  .cname { flex: 1; min-width: 120px; }
-  code { font-size: .8rem; color: var(--muted); }
-  .check { display: flex; gap: .4rem; align-items: center; }
-  .row-actions { display: inline-flex; gap: .3rem; }
+  .editor { display: grid; gap: 16px; }
+  label:not(.check-row):not(.check) { display: grid; gap: 6px; color: var(--ink-2); font-size: .9375rem; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 200px), 1fr)); gap: 12px; }
+  textarea { resize: vertical; }
+  fieldset { display: grid; gap: 10px; padding-top: 4px; }
+  legend { font-weight: 600; margin-bottom: 6px; }
+  .hint { font-size: .8125rem; color: var(--ink-2); font-weight: 400; }
+  .colors { display: grid; gap: 8px; }
+  .colors li { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .cname { flex: 1; min-width: 110px; }
+  code { font-size: .8125rem; color: var(--ink-2); }
+  .check { display: flex; gap: 6px; align-items: center; font-size: .875rem; color: var(--ink-2); }
+  .row-actions { display: inline-flex; gap: 0; }
+  .add { justify-self: start; }
   .range strong { color: var(--ink); font-weight: 600; }
-  .indent { margin-left: 1.6rem; display: grid; gap: .5rem; }
-  .chips { display: flex; gap: .3rem; flex-wrap: wrap; align-items: center; margin: .3rem 0; }
-  .role { min-width: 9rem; color: var(--muted); font-size: .9rem; }
-  .chip { min-height: 30px; padding: .15rem .55rem; font-size: .8rem; border-radius: 999px; display: inline-flex; gap: .35rem; align-items: center; }
-  .chip[aria-pressed='true'] { border-color: var(--bulb); background: var(--raised); font-weight: 700; }
+  .indent { display: grid; gap: 8px; }
+  .chips { flex-wrap: wrap; align-items: center; }
+  .role { min-width: 9rem; color: var(--ink-2); font-size: .9375rem; }
+  .chip { display: inline-flex; gap: 6px; align-items: center; }
   .dot { width: 12px; height: 12px; border-radius: 50%; box-shadow: inset 0 0 0 1px rgba(255,255,255,.3); }
-  details summary { cursor: pointer; color: var(--ink); }
-  .err { color: var(--danger); margin: 0; }
-  .actions { display: flex; gap: .5rem; }
-  .small { min-height: 30px; padding: .2rem .5rem; font-size: .8rem; }
+  details summary { cursor: pointer; font-weight: 600; min-height: 44px; display: flex; align-items: center; }
+  .err { color: var(--stop-ink); }
+  .actions { display: flex; gap: 8px; position: sticky; bottom: -20px; padding: 12px 0; background: var(--glass-fill-thick); }
 </style>

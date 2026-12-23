@@ -4,6 +4,8 @@ import { estimate, sample, type Sample } from './clock';
 
 class Live {
   connected = $state(false);
+  /** True once the socket has opened, so a later drop can be reported. */
+  everConnected = $state(false);
   state = $state('idle');
   sequence = $state<string | null>(null);
   position = $state(0);
@@ -23,7 +25,7 @@ class Live {
     const t = token();
     const ws = new WebSocket(`${proto}://${location.host}/ws${t ? `?token=${encodeURIComponent(t)}` : ''}`);
     this.#ws = ws;
-    ws.onopen = () => { this.connected = true; this.syncClock(); };
+    ws.onopen = () => { this.connected = true; this.everConnected = true; this.syncClock(); };
     ws.onclose = () => {
       this.connected = false;
       this.#ws = null;

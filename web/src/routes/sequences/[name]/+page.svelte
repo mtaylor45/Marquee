@@ -10,6 +10,9 @@
   import { title as songTitle } from '#lib/songs';
   import ScenePicker from '#lib/ScenePicker.svelte';
   import { describeSummary, findScene, ROLE_NAMES, sectionList, type Summary, type Theme } from '#lib/scenes';
+  import Icon from '#lib/Icon.svelte';
+  import Panel from '#lib/Panel.svelte';
+  import { ui, useActions } from '#lib/ui.svelte';
 
   const name = decodeURIComponent(page.params.name ?? '');
   let seq = $state<any>(null);
@@ -247,8 +250,31 @@
     scopeKind = kind;
     pending = null;
     sceneError = '';
-    queueMicrotask(() => document.getElementById('scene-library')?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
   }
+
+  // The panel follows what is selected: scene library, then the selected
+  // effect, then layer settings, then the song picker. Closing the panel
+  // (X, Escape, tapping outside) clears that selection.
+  const wanted = $derived(scenePanel ? 'scene-library' : sel ? 'effect-settings' : layerObj ? 'layer-settings' : choosingSong ? 'song-panel' : null);
+  let shown: string | null = null;
+  $effect(() => {
+    const w = wanted;
+    if (w === shown) return;
+    shown = w;
+    if (w) ui.show(w);
+    else if (ui.panel) ui.close();
+  });
+  $effect(() => {
+    if (ui.panel === null && shown) {
+      shown = null;
+      scenePanel = false;
+      pending = null;
+      selected = null;
+      layerSel = null;
+      choosingSong = false;
+    }
+  });
+  useActions(() => toolbar);
 
   async function applyScene(mode: 'palette' | 'full') {
     if (!chosen || !seq) return;
@@ -331,33 +357,39 @@
   }
 </script>
 
+{#snippet toolbar()}
+  {#if seq}
+    <button class="icon-btn" onclick={undo} disabled={!canUndo} aria-keyshortcuts="Control+Z" aria-label="Undo" title="Undo (Ctrl+Z)"><Icon name="arrow-counter-clockwise" /></button>
+    <button class="icon-btn" onclick={redo} disabled={!canRedo} aria-keyshortcuts="Control+Shift+Z" aria-label="Redo" title="Redo (Ctrl+Shift+Z)"><Icon name="arrow-clockwise" /></button>
+    <button class="icon-btn" onclick={() => (scenePanel ? (scenePanel = false) : openScenes(sel ? 'effect' : 'sequence'))} aria-pressed={scenePanel} aria-label="Scene library" title="Scene library"><Icon name="palette" /></button>
+    <button class="btn" class:btn-prominent={dirty} onclick={save} disabled={!dirty}>{dirty ? 'Save' : 'Saved'}</button>
+  {/if}
+{/snippet}
+
 {#if !seq}
   <p class="muted">Loading {name}…</p>
 {:else}
-  <div class="head">
-    <h1>{seq.name}</h1>
-    <div class="actions">
-      <label class="zoom">Zoom <input type="range" min="10" max="200" bind:value={pxPerSec} /></label>
-      <button onclick={undo} disabled={!canUndo} aria-keyshortcuts="Control+Z" title="Undo (Ctrl+Z)">Undo</button>
-      <button onclick={redo} disabled={!canRedo} aria-keyshortcuts="Control+Shift+Z" title="Redo (Ctrl+Shift+Z)">Redo</button>
-      <button onclick={playFromHere} title={dirty ? 'Plays the saved version; save first to hear your changes' : ''}>Play {dirty ? 'saved version ' : ''}from {fmtTime(playhead)}</button>
-      <button onclick={() => (scenePanel ? (scenePanel = false) : openScenes(sel ? 'effect' : 'sequence'))} aria-expanded={scenePanel} aria-controls="scene-library">Scene library</button>
-      <button class="primary" onclick={save} disabled={!dirty}>Save changes</button>
+  <div class="page-head">
+    <div class="stack-sm">
+      <a class="btn btn-plain back" href="/sequences"><Icon name="caret-left" />Sequences</a>
+      <h1 class="title-1">{seq.name}</h1>
     </div>
   </div>
-  <div class="song-row">
-    <span class="muted">Song:</span>
-    <strong>{seq.audio ? songTitle(seq.audio) : 'None (lights only)'}</strong>
-    {#if seq.audio}<span class="muted path">{seq.audio}</span>{/if}
-    <button class="small" onclick={() => (choosingSong = !choosingSong)}>{choosingSong ? 'Close' : seq.audio ? 'Change song' : 'Choose a song'}</button>
-    {#if seq.audio}<button class="small" onclick={() => { seq.audio = null; dirty = true; }}>Remove song</button>{/if}
+
+  <div class="card bar">
+    <span class="row-link song"><Icon name="music-notes" /><span class="t"><b>{seq.audio ? songTitle(seq.audio) : 'No song (lights only)'}</b>{#if seq.audio}<span>{seq.audio}</span>{/if}</span></span>
+    <button class="btn btn-sm" onclick={() => (choosingSong = !choosingSong)}>{seq.audio ? 'Change song' : 'Choose a song'}</button>
+    {#if seq.audio}<button class="icon-btn" onclick={() => { seq.audio = null; dirty = true; }} aria-label="Remove the song"><Icon name="x" /></button>{/if}
   </div>
-  {#if choosingSong}
-    <div class="song-picker">
-      <SongPicker selected={seq.audio ?? ''} onpick={(s) => { seq.audio = s.path; dirty = true; choosingSong = false; status = 'Song changed. Save to keep it; the timing tracks still come from the old song until you regenerate.'; }} />
+  <div class="actions transport">
+    <button class="btn" onclick={playFromHere} title={dirty ? 'Plays the saved version; save first to hear your changes' : ''}><Icon name="play" />Play {dirty ? 'saved version ' : ''}from <span class="num">{fmtTime(playhead)}</span></button>
+    <div class="field zoom">
+      <label for="zoom">Zoom</label>
+      <input id="zoom" class="slider" type="range" min="10" max="200" bind:value={pxPerSec} style="--v:{((pxPerSec - 10) / 190) * 100}%" />
+      <output for="zoom" class="num">{pxPerSec}</output>
     </div>
-  {/if}
-  {#if status}<p class="muted" aria-live="polite">{status}</p>{/if}
+  </div>
+  {#if status}<p class="subhead muted" aria-live="polite">{status}</p>{/if}
 
   <div class="editor">
     <div class="names">
@@ -365,13 +397,13 @@
       {#each seq.timing_tracks as t}<div class="rowname track">{t.name}</div>{/each}
       {#each seq.layers as l, li}
         <div class="rowname layer">
-          <button class="layer-name" class:on={layerSel === li} onclick={() => openLayer(li)} aria-label="Layer settings for {l.name}" title="Layer settings">{l.name}{l.generated ? ' (generated)' : ''}</button>
-          <button class="small" onclick={() => addEffect(li)} aria-label="Add effect to {l.name}">Add</button>
+          <button class="layer-name" aria-pressed={layerSel === li} onclick={() => openLayer(li)} aria-label="Layer settings for {l.name}" title="Layer settings">{l.name}{l.generated ? ' (generated)' : ''}</button>
+          <button class="icon-btn" onclick={() => addEffect(li)} aria-label="Add effect to {l.name}"><Icon name="plus" /></button>
         </div>
       {/each}
-      <div class="rowname"><button class="small" onclick={addLayer}>Add layer</button></div>
+      <div class="rowname"><button class="btn btn-plain btn-sm" onclick={addLayer}><Icon name="plus" />Layer</button></div>
       <div class="rowname section">What each light will do{previewing ? '…' : ''}</div>
-      {#each lanes as lane}<div class="rowname lane"><span class="tier {lane.tier}">{lane.tier}</span> {lane.name}</div>{/each}
+      {#each lanes as lane}<div class="rowname lane"><span class="tier">{lane.tier}</span> {lane.name}</div>{/each}
     </div>
 
     <div class="scroll">
@@ -379,7 +411,7 @@
         <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
         <div class="row ruler" onclick={clickRuler}>
           {#each Array.from({ length: Math.ceil(seq.duration_ms / 1000) }) as _, s}
-            {#if s % (pxPerSec < 25 ? 10 : 5) === 0}<span class="tick" style="left:{x(s * 1000)}px">{fmtTime(s * 1000)}</span>{/if}
+            {#if s % (pxPerSec < 25 ? 10 : 5) === 0}<span class="tick num" style="left:{x(s * 1000)}px">{fmtTime(s * 1000)}</span>{/if}
           {/each}
         </div>
         {#each seq.timing_tracks as t}
@@ -393,8 +425,8 @@
           <div class="row layer">
             {#each l.effects as e, ei (e.id)}
               <div
-                class="fx"
-                class:sel={selected?.layer === li && selected?.idx === ei}
+                class="tl-step fx"
+                aria-pressed={selected?.layer === li && selected?.idx === ei}
                 class:locked={e.locked}
                 role="button"
                 tabindex="0"
@@ -407,6 +439,7 @@
                 <span class="grip l" role="separator" aria-orientation="vertical" aria-label="Resize start" onpointerdown={(ev) => startDrag(ev, li, ei, 'start')}></span>
                 <span class="fxlabel">{e.type} · {e.target}</span>
                 <span class="grip r" role="separator" aria-orientation="vertical" aria-label="Resize end" onpointerdown={(ev) => startDrag(ev, li, ei, 'end')}></span>
+                <i aria-hidden="true"></i>
               </div>
             {/each}
           </div>
@@ -420,203 +453,190 @@
       </div>
     </div>
   </div>
+  <p class="help">Click the time ruler to move the playhead. Drag an effect to move it, drag its edges to resize, or select it and use the arrow keys.</p>
 
-  {#if layerObj && !sel}
-    <aside class="inspector" aria-label="Layer settings">
-      <h2>Layer settings <span class="muted">{layerObj.effects.length} effect{layerObj.effects.length === 1 ? '' : 's'}</span></h2>
-      <div class="grid">
-        <label>Name <input bind:value={layerObj.name} oninput={() => (dirty = true)} /></label>
-        <label>Blend <select bind:value={layerObj.blend} onchange={() => (dirty = true)}>{#each BLENDS as b}<option>{b}</option>{/each}</select></label>
-        <label>Opacity <input type="range" min="0" max="1" step="0.05" bind:value={layerObj.opacity} oninput={() => (dirty = true)} /> <span class="muted">{Math.round(layerObj.opacity * 100)}%</span></label>
-      </div>
-      <div class="inspector-actions">
-        <button onclick={() => moveLayer(layerSel!, -1)} disabled={layerSel === 0}>Move up</button>
-        <button onclick={() => moveLayer(layerSel!, 1)} disabled={layerSel === seq.layers.length - 1}>Move down</button>
-        <button class="danger" onclick={() => deleteLayer(layerSel!)} disabled={seq.layers.length === 1}>Delete layer</button>
-        <button onclick={() => (layerSel = null)}>Close</button>
-      </div>
-    </aside>
-  {/if}
+  <Panel id="song-panel" title="Song">
+    <SongPicker selected={seq.audio ?? ''} onpick={(s) => { seq.audio = s.path; dirty = true; choosingSong = false; status = 'Song changed. Save to keep it; the timing tracks still come from the old song until you regenerate.'; }} />
+  </Panel>
 
-  {#if sel}
-    <aside class="inspector" aria-label="Effect settings">
-      <h2>{sel.type} <span class="muted">{sel.id}{sel.locked ? ', locked' : ''}{sel.generated_by ? `, from ${sel.generated_by}` : ''}</span></h2>
-      <div class="grid">
-        <label>Effect <select bind:value={sel.type} onchange={() => (dirty = true)}>{#each effectTypes as t}<option>{t}</option>{/each}</select></label>
-        <label>On <select bind:value={sel.target} onchange={() => (dirty = true)}>{#each targets as t}<option>{t}</option>{/each}</select></label>
-        <label>Start (ms) <input type="number" bind:value={sel.start_ms} oninput={() => (dirty = true)} /></label>
-        <label>End (ms) <input type="number" bind:value={sel.end_ms} oninput={() => (dirty = true)} /></label>
-        {#each ['speed', 'cycles', 'width', 'density', 'decay', 'hz'] as k}
-          <label>{k} <input type="number" step="0.05" value={typeof sel.params[k] === 'number' ? Number(sel.params[k].toPrecision(6)) : ''} onchange={(ev) => setNum(k, (ev.target as HTMLInputElement).value)} /></label>
-        {/each}
-        <label>Brightness ramp
-          <span class="ramp">
-            <input type="number" min="0" max="1" step="0.05" value={sel.params.brightness?.points?.[0]?.y ?? sel.params.brightness ?? 1} onchange={(ev) => setBrightnessRamp((ev.target as HTMLInputElement).value, String(sel.params.brightness?.points?.[1]?.y ?? 1))} aria-label="Brightness at start" />
-            <input type="number" min="0" max="1" step="0.05" value={sel.params.brightness?.points?.[1]?.y ?? sel.params.brightness ?? 1} onchange={(ev) => setBrightnessRamp(String(sel.params.brightness?.points?.[0]?.y ?? 1), (ev.target as HTMLInputElement).value)} aria-label="Brightness at end" />
-          </span>
-        </label>
+  <Panel id="layer-settings" title="Layer settings">
+    {#if layerObj}
+      <p class="subhead muted">{layerObj.effects.length} effect{layerObj.effects.length === 1 ? '' : 's'}</p>
+      <label class="label"><span>Name</span><input class="input" bind:value={layerObj.name} oninput={() => (dirty = true)} /></label>
+      <label class="label"><span>Blend</span><select bind:value={layerObj.blend} onchange={() => (dirty = true)}>{#each BLENDS as b}<option>{b}</option>{/each}</select></label>
+      <div class="field">
+        <label for="opacity">Opacity</label>
+        <input id="opacity" class="slider" type="range" min="0" max="1" step="0.05" bind:value={layerObj.opacity} oninput={() => (dirty = true)} style="--v:{layerObj.opacity * 100}%" />
+        <output for="opacity">{Math.round(layerObj.opacity * 100)}%</output>
       </div>
-      <div class="palette">
+    {/if}
+    {#snippet footer()}
+      {#if layerSel !== null}
+        <button class="icon-btn" onclick={() => moveLayer(layerSel!, -1)} disabled={layerSel === 0} aria-label="Move layer up"><Icon name="arrow-up" /></button>
+        <button class="icon-btn" onclick={() => moveLayer(layerSel!, 1)} disabled={layerSel === seq.layers.length - 1} aria-label="Move layer down"><Icon name="arrow-down" /></button>
+        <button class="btn btn-destructive" onclick={() => deleteLayer(layerSel!)} disabled={seq.layers.length === 1}><Icon name="trash" />Delete layer</button>
+      {/if}
+    {/snippet}
+  </Panel>
+
+  <Panel id="effect-settings" title={sel ? sel.type : 'Effect'}>
+    {#if sel}
+      <p class="subhead muted">{sel.id}{sel.locked ? ' · locked' : ''}{sel.generated_by ? ` · from ${sel.generated_by}` : ''}</p>
+      <div class="stage swatch-row">
         {#each sel.palette.colors as c, i}
           <input type="color" value={hex(c)} oninput={(ev) => { sel.palette.colors[i] = rgb((ev.target as HTMLInputElement).value); dirty = true; }} aria-label="Colour {i + 1}" />
         {/each}
-        <button class="small" onclick={() => { sel.palette.colors.push({ r: 255, g: 255, b: 255 }); dirty = true; }}>Add colour</button>
-        {#if sel.palette.colors.length > 1}<button class="small" onclick={() => { sel.palette.colors.pop(); dirty = true; }}>Remove colour</button>{/if}
+        <button class="icon-btn add-colour" onclick={() => { sel.palette.colors.push({ r: 255, g: 255, b: 255 }); dirty = true; }} aria-label="Add colour"><Icon name="plus" /></button>
+        {#if sel.palette.colors.length > 1}<button class="icon-btn add-colour" onclick={() => { sel.palette.colors.pop(); dirty = true; }} aria-label="Remove the last colour"><Icon name="x" /></button>{/if}
       </div>
-      {#if sel.scene}<p class="muted provenance">From scene: <strong>{sel.scene.name}</strong> ({sel.scene.theme}, version {sel.scene.version}). Edit freely; this note is only a record.</p>{/if}
-      <div class="inspector-actions">
-        <button onclick={() => openScenes('effect')}>Choose scene colours…</button>
-        <button onclick={removeSelected}>Delete effect</button>
+      <div class="form-grid tight">
+        <label class="label"><span>Effect</span><select bind:value={sel.type} onchange={() => (dirty = true)}>{#each effectTypes as t}<option>{t}</option>{/each}</select></label>
+        <label class="label"><span>On</span><select bind:value={sel.target} onchange={() => (dirty = true)}>{#each targets as t}<option>{t}</option>{/each}</select></label>
+        <label class="label"><span>Start (ms)</span><input class="input" type="number" bind:value={sel.start_ms} oninput={() => (dirty = true)} /></label>
+        <label class="label"><span>End (ms)</span><input class="input" type="number" bind:value={sel.end_ms} oninput={() => (dirty = true)} /></label>
+        {#each ['speed', 'cycles', 'width', 'density', 'decay', 'hz'] as k}
+          <label class="label"><span>{k[0].toUpperCase() + k.slice(1)}</span><input class="input" type="number" step="0.05" value={typeof sel.params[k] === 'number' ? Number(sel.params[k].toPrecision(6)) : ''} onchange={(ev) => setNum(k, (ev.target as HTMLInputElement).value)} /></label>
+        {/each}
+        <label class="label"><span>Brightness at start</span>
+          <input class="input" type="number" min="0" max="1" step="0.05" value={sel.params.brightness?.points?.[0]?.y ?? sel.params.brightness ?? 1} onchange={(ev) => setBrightnessRamp((ev.target as HTMLInputElement).value, String(sel.params.brightness?.points?.[1]?.y ?? 1))} />
+        </label>
+        <label class="label"><span>Brightness at end</span>
+          <input class="input" type="number" min="0" max="1" step="0.05" value={sel.params.brightness?.points?.[1]?.y ?? sel.params.brightness ?? 1} onchange={(ev) => setBrightnessRamp(String(sel.params.brightness?.points?.[0]?.y ?? 1), (ev.target as HTMLInputElement).value)} />
+        </label>
       </div>
-    </aside>
-  {/if}
+      {#if sel.scene}<p class="help">From scene: <strong>{sel.scene.name}</strong> ({sel.scene.theme}, version {sel.scene.version}). Edit freely; this note is only a record.</p>{/if}
+    {/if}
+    {#snippet footer()}
+      <button class="btn" onclick={() => openScenes('effect')}><Icon name="palette" />Scene colours</button>
+      <button class="btn btn-destructive" onclick={removeSelected}><Icon name="trash" />Delete effect</button>
+    {/snippet}
+  </Panel>
 
-  {#if scenePanel}
-    <section id="scene-library" class="scenes" aria-labelledby="scene-library-h">
-      <div class="scenes-head">
-        <h2 id="scene-library-h">Scene library</h2>
-        <button class="small" onclick={() => { scenePanel = false; pending = null; }}>Close</button>
-      </div>
-      <p class="muted"><a href="/scenes">Create or edit your own scenes</a>. Pick a scene, choose where it goes, then apply. Browsing and applying only change this editor; nothing plays on the lights and nothing is saved until you press Save changes.</p>
+  <Panel id="scene-library" title="Scene library" wide>
+    <p class="help"><a href="/scenes">Create or edit your own scenes</a>. Pick a scene, choose where it goes, then apply. Nothing plays on the lights and nothing is saved until you press Save.</p>
 
-      <ScenePicker selected={sceneKey} bind:themes={sceneThemes} onselect={(s) => { sceneKey = s.key; pending = null; }} />
+    <ScenePicker selected={sceneKey} bind:themes={sceneThemes} onselect={(s) => { sceneKey = s.key; pending = null; }} />
 
-      <fieldset class="scope">
-        <legend>Apply to</legend>
-        <label><input type="radio" bind:group={scopeKind} value="effect" onchange={() => (pending = null)} /> Selected effect{#if !sel}<span class="muted"> (select one on the timeline first)</span>{/if}</label>
-        <label><input type="radio" bind:group={scopeKind} value="section" disabled={!sections.length} onchange={() => (pending = null)} /> Song section{#if !sections.length}<span class="muted"> (this sequence has no analysed sections)</span>{/if}</label>
-        {#if scopeKind === 'section' && sections.length}
-          <label class="indent">Section
-            <select bind:value={sectionIdx} onchange={() => (pending = null)}>
-              {#each sections as s}<option value={s.index}>{s.index + 1}. {s.label} ({fmtTime(s.start_ms)}–{fmtTime(s.end_ms)})</option>{/each}
-            </select>
-          </label>
-        {/if}
-        <label><input type="radio" bind:group={scopeKind} value="range" onchange={() => (pending = null)} /> Time range</label>
-        {#if scopeKind === 'range'}
-          <div class="indent range">
-            <label>From (s) <input type="number" min="0" step="0.1" value={(rangeStart / 1000).toFixed(1)} onchange={(ev) => { rangeStart = Math.max(0, Number((ev.target as HTMLInputElement).value) * 1000); pending = null; }} /></label>
-            <button class="small" onclick={() => { rangeStart = Math.round(playhead); pending = null; }}>Start at playhead</button>
-            <label>To (s) <input type="number" min="0" step="0.1" value={(rangeEnd / 1000).toFixed(1)} onchange={(ev) => { rangeEnd = Math.min(seq.duration_ms, Number((ev.target as HTMLInputElement).value) * 1000); pending = null; }} /></label>
-            <button class="small" onclick={() => { rangeEnd = Math.round(playhead); pending = null; }}>End at playhead</button>
-            {#if rangeEnd <= rangeStart}<span class="warn">The end must be after the start.</span>{/if}
-          </div>
-        {/if}
-        <label><input type="radio" bind:group={scopeKind} value="sequence" onchange={() => (pending = null)} /> Entire sequence</label>
-      </fieldset>
-
-      {#if scopeKind !== 'effect'}
-        <div class="scene-opts">
-          <label>Lights
-            <select bind:value={sceneTarget} onchange={() => (pending = null)}>
-              <option value="">All lights</option>
-              {#each targets as t}<option value={t}>{t}</option>{/each}
-            </select>
-          </label>
-          <label class="check"><input type="checkbox" bind:checked={replaceLocked} onchange={() => (pending = null)} /> Also replace locked (hand-edited) effects</label>
+    <fieldset class="stack-sm scope">
+      <legend class="headline">Apply to</legend>
+      <label class="check"><input type="radio" bind:group={scopeKind} value="effect" onchange={() => (pending = null)} /> Selected effect{#if !sel}<span class="muted"> (select one on the timeline first)</span>{/if}</label>
+      <label class="check"><input type="radio" bind:group={scopeKind} value="section" disabled={!sections.length} onchange={() => (pending = null)} /> Song section{#if !sections.length}<span class="muted"> (no analysed sections)</span>{/if}</label>
+      {#if scopeKind === 'section' && sections.length}
+        <label class="label indent"><span>Section</span>
+          <select bind:value={sectionIdx} onchange={() => (pending = null)}>
+            {#each sections as s}<option value={s.index}>{s.index + 1}. {s.label} ({fmtTime(s.start_ms)}–{fmtTime(s.end_ms)})</option>{/each}
+          </select>
+        </label>
+      {/if}
+      <label class="check"><input type="radio" bind:group={scopeKind} value="range" onchange={() => (pending = null)} /> Time range</label>
+      {#if scopeKind === 'range'}
+        <div class="indent range">
+          <label class="label"><span>From (s)</span><input class="input" type="number" min="0" step="0.1" value={(rangeStart / 1000).toFixed(1)} onchange={(ev) => { rangeStart = Math.max(0, Number((ev.target as HTMLInputElement).value) * 1000); pending = null; }} /></label>
+          <button class="btn btn-sm" onclick={() => { rangeStart = Math.round(playhead); pending = null; }}>Start at playhead</button>
+          <label class="label"><span>To (s)</span><input class="input" type="number" min="0" step="0.1" value={(rangeEnd / 1000).toFixed(1)} onchange={(ev) => { rangeEnd = Math.min(seq.duration_ms, Number((ev.target as HTMLInputElement).value) * 1000); pending = null; }} /></label>
+          <button class="btn btn-sm" onclick={() => { rangeEnd = Math.round(playhead); pending = null; }}>End at playhead</button>
+          {#if rangeEnd <= rangeStart}<span class="err">The end must be after the start.</span>{/if}
         </div>
       {/if}
+      <label class="check"><input type="radio" bind:group={scopeKind} value="sequence" onchange={() => (pending = null)} /> Entire sequence</label>
+    </fieldset>
 
-      <div class="scene-actions">
-        <button onclick={() => applyScene('palette')} disabled={!scopeReady || sceneBusy}>Apply palette only</button>
-        <button class="primary" onclick={() => applyScene('full')} disabled={!scopeReady || sceneBusy}>Apply full scene</button>
-        {#if !chosen}<span class="muted">Choose a scene first.</span>{/if}
+    {#if scopeKind !== 'effect'}
+      <label class="label"><span>Lights</span>
+        <select bind:value={sceneTarget} onchange={() => (pending = null)}>
+          <option value="">All lights</option>
+          {#each targets as t}<option value={t}>{t}</option>{/each}
+        </select>
+      </label>
+      <label class="check-row"><span class="subhead">Also replace locked (hand-edited) effects</span><span class="switch"><input type="checkbox" bind:checked={replaceLocked} onchange={() => (pending = null)} /><span></span></span></label>
+    {/if}
+
+    <p class="help"><strong>Palette only</strong> keeps every effect's type, timing and settings and swaps in the scene's colours. <strong>Full scene</strong> also replaces the effects in scope with the scene's own looks, brightness and motion, shaped by the song's sections. Scenes never flash or strobe.</p>
+    {#if sceneError}<p class="status status-error" role="alert"><Icon name="warning-circle" />{sceneError}</p>{/if}
+
+    {#if pending}
+      <div class="card confirm" role="alertdialog" aria-labelledby="confirm-h" aria-describedby="confirm-d">
+        <h3 id="confirm-h">{pending.mode === 'full' ? 'Apply full scene' : 'Apply palette'} to {pending.where}?</h3>
+        <p id="confirm-d" class="subhead">{describeSummary(pending.summary)}</p>
+        <div class="actions">
+          <button class="btn btn-prominent" onclick={confirmScene} disabled={!(pending.summary.recolored + pending.summary.restyled + pending.summary.removed + pending.summary.clipped + pending.summary.added)}>Confirm</button>
+          <button class="btn" onclick={() => (pending = null)}>Cancel</button>
+        </div>
       </div>
-      <p class="muted hint"><strong>Palette only</strong> keeps every effect's type, timing and settings and swaps in the scene's colours. <strong>Full scene</strong> also replaces the effects in scope with the scene's own looks, brightness and motion, shaped by the song's sections. Scenes never flash or strobe.</p>
-      {#if sceneError}<p class="warn" role="alert">{sceneError}</p>{/if}
+    {/if}
 
-      {#if pending}
-        <div class="confirm" role="alertdialog" aria-labelledby="confirm-h" aria-describedby="confirm-d">
-          <h3 id="confirm-h">{pending.mode === 'full' ? 'Apply full scene' : 'Apply palette'} to {pending.where}?</h3>
-          <p id="confirm-d">{describeSummary(pending.summary)}</p>
-          <div class="scene-actions">
-            <button class="primary" onclick={confirmScene} disabled={!(pending.summary.recolored + pending.summary.restyled + pending.summary.removed + pending.summary.clipped + pending.summary.added)}>Confirm</button>
-            <button onclick={() => (pending = null)}>Cancel</button>
-          </div>
-        </div>
-      {/if}
+    <details class="roles">
+      <summary class="headline">Lighting roles</summary>
+      <div class="stack-sm">
+        <p class="help">Scenes colour each part of the yard differently: a roofline, uplighting, a quieter pathway. Tell Marquee which lights play which part. Lights without a role use the scene's main palette.</p>
+        {#each targets as t}
+          <label class="label"><span>{t}</span>
+            <select bind:value={roles[t]}>
+              <option value="">No role</option>
+              {#each Object.entries(ROLE_NAMES) as [id, label]}<option value={id}>{label}</option>{/each}
+            </select>
+          </label>
+        {/each}
+        <div class="actions"><button class="btn btn-sm" onclick={saveRoles}>Save roles</button>{#if rolesStatus}<span class="help" aria-live="polite">{rolesStatus}</span>{/if}</div>
+      </div>
+    </details>
 
-      <details class="roles">
-        <summary>Lighting roles</summary>
-        <p class="muted">Scenes colour each part of the yard differently: a roofline, uplighting, a quieter pathway. Tell Marquee which lights play which part. Lights without a role use the scene's main palette.</p>
-        <div class="role-grid">
-          {#each targets as t}
-            <label>{t}
-              <select bind:value={roles[t]}>
-                <option value="">No role</option>
-                {#each Object.entries(ROLE_NAMES) as [id, label]}<option value={id}>{label}</option>{/each}
-              </select>
-            </label>
-          {/each}
-        </div>
-        <button class="small" onclick={saveRoles}>Save roles</button>
-        {#if rolesStatus}<span class="muted" aria-live="polite">{rolesStatus}</span>{/if}
-      </details>
-    </section>
-  {/if}
+    {#snippet footer()}
+      {#if !chosen}<span class="help">Choose a scene first.</span>{/if}
+      <button class="btn" onclick={() => applyScene('palette')} disabled={!scopeReady || sceneBusy}>Palette only</button>
+      <button class="btn btn-prominent" onclick={() => applyScene('full')} disabled={!scopeReady || sceneBusy}>Apply full scene</button>
+    {/snippet}
+  </Panel>
 {/if}
 
 <style>
-  .song-row { display: flex; gap: .5rem; align-items: center; flex-wrap: wrap; margin-bottom: .75rem; }
-  .song-row .path { font-size: .8rem; overflow-wrap: anywhere; }
-  .song-picker { background: var(--panel); border-radius: var(--r-lg); padding: 1rem; margin-bottom: 1rem; max-width: 720px; }
-  .head { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 1rem; }
-  .actions { display: flex; gap: .5rem; align-items: center; flex-wrap: wrap; }
-  .zoom { display: flex; gap: .4rem; align-items: center; color: var(--muted); }
-  .editor { display: grid; grid-template-columns: 170px 1fr; background: var(--panel); border-radius: var(--r-lg); overflow: hidden; }
+  .back { justify-self: start; margin-left: -8px; min-height: 36px; }
+  .page-head h1 { overflow-wrap: anywhere; }
+  .bar { display: flex; align-items: center; gap: 8px; padding: 8px 8px 8px 16px; }
+  .song .t span { font-size: .8125rem; }
+  .transport { justify-content: space-between; }
+  .zoom { grid-template-columns: auto minmax(120px, 220px) 36px; }
+  /* Timeline: rows sit on surface-2 lanes; effects are lit colour on the stage. */
+  .editor { display: grid; grid-template-columns: 170px minmax(0, 1fr); background: var(--surface); border-radius: var(--radius-card); overflow: hidden; }
   .names { border-right: 1px solid var(--line); }
-  .rowname, .row { height: 40px; border-bottom: 1px solid var(--line); }
-  .rowname { display: flex; align-items: center; justify-content: space-between; gap: .3rem; padding: 0 .5rem; font-size: .85rem; overflow: hidden; white-space: nowrap; }
-  .rowname.track, .row.track { height: 26px; }
-  .rowname.ruler-name, .row.ruler { height: 28px; }
+  .rowname, .row { height: 48px; border-bottom: 1px solid var(--line); }
+  .rowname { display: flex; align-items: center; justify-content: space-between; gap: 4px; padding: 0 4px 0 12px; font-size: .8125rem; overflow: hidden; white-space: nowrap; }
+  .rowname.track, .row.track { height: 28px; }
+  .rowname.ruler-name, .row.ruler { height: 30px; }
   .rowname.lane, .row.lane { height: 22px; }
-  .rowname.section, .row.section { height: 30px; color: var(--muted); }
+  .rowname.lane { gap: 6px; justify-content: flex-start; }
+  .rowname.section, .row.section { height: 32px; color: var(--ink-2); }
+  .rowname.section { font-weight: 600; }
   .scroll { overflow-x: auto; }
   .canvas { position: relative; min-width: 100%; }
   .row { position: relative; }
+  .row.layer { background: var(--surface-2); }
+  .row.lane { background-color: var(--stage); }
   .ruler { cursor: pointer; }
-  .tick { position: absolute; top: 4px; font-size: .72rem; color: var(--muted); border-left: 1px solid var(--line); padding-left: 3px; }
-  .mark { position: absolute; top: 4px; bottom: 4px; border-left: 1px solid var(--live); opacity: .55; font-size: .7rem; padding-left: 2px; white-space: nowrap; }
-  .mark.labelled { opacity: 1; color: var(--live); }
-  .fx { position: absolute; top: 5px; bottom: 5px; border-radius: var(--r-sm); background: var(--fill); display: flex; align-items: center; cursor: grab; touch-action: none; box-shadow: inset 0 0 0 1px rgba(255,255,255,.25); }
-  .fx.locked { box-shadow: inset 0 0 0 2px var(--ink); }
-  .fx.sel { outline: 3px solid var(--bulb); outline-offset: 1px; z-index: 2; }
-  .fxlabel { flex: 1; font-size: .72rem; color: #10131f; font-weight: 700; padding: 0 6px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; background: rgba(255,255,255,.45); border-radius: 4px; margin: 0 2px; }
-  .grip { width: 8px; align-self: stretch; cursor: ew-resize; }
-  .playhead { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--bulb); pointer-events: none; }
+  .tick { position: absolute; top: 6px; font-size: .75rem; color: var(--ink-2); border-left: 1px solid var(--line-control); padding-left: 4px; }
+  .mark { position: absolute; top: 5px; bottom: 5px; border-left: 1px solid var(--ink-3); font-size: .75rem; padding-left: 3px; white-space: nowrap; color: var(--ink-2); }
+  .mark.labelled { color: var(--ink); border-left-color: var(--ink); }
+  .fx { padding: 0; align-items: center; touch-action: none; }
+  .fx i { background: var(--fill); height: 12px !important; }
+  .fx.locked { box-shadow: inset 0 0 0 2px var(--on-stage); }
+  .fx[aria-pressed='true'] { z-index: 2; }
+  .fxlabel { flex: 1; align-self: flex-start; padding: 6px 4px 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: .75rem; }
+  .grip { width: 10px; align-self: stretch; cursor: ew-resize; flex: none; position: relative; z-index: 1; }
+  .playhead { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--ink); pointer-events: none; }
   .playhead.live { background: var(--live); }
-  .small { min-height: 30px; padding: .2rem .55rem; font-size: .8rem; }
-  .inspector { margin-top: 1rem; background: var(--panel); border-radius: var(--r-lg); padding: 1rem; }
-  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: .75rem; margin-bottom: .75rem; }
-  .grid label { display: grid; gap: .25rem; font-size: .85rem; color: var(--muted); min-width: 0; }
-  .grid input, .grid select { width: 100%; min-width: 0; }
-  .ramp { display: flex; gap: .3rem; } .ramp input { width: 50%; }
-  .palette { display: flex; gap: .4rem; align-items: center; flex-wrap: wrap; margin-bottom: .75rem; }
-  .palette input[type='color'] { width: 44px; height: 44px; padding: 2px; }
-  .scope-range { position: absolute; top: 0; bottom: 0; background: color-mix(in srgb, var(--bulb) 14%, transparent); border-left: 2px dashed var(--bulb); border-right: 2px dashed var(--bulb); pointer-events: none; }
-  .provenance { font-size: .85rem; margin: 0 0 .75rem; }
-  .inspector-actions { display: flex; gap: .5rem; flex-wrap: wrap; }
-  .layer-name { background: none; border: none; padding: 0; min-height: 0; color: inherit; font: inherit; text-align: left; overflow: hidden; text-overflow: ellipsis; cursor: pointer; text-decoration: underline dotted; }
-  .layer-name.on { color: var(--bulb); }
-  .danger { color: var(--danger); border-color: var(--danger); }
-  .scenes { margin-top: 1rem; background: var(--panel); border-radius: var(--r-lg); padding: 1rem; }
-  .scenes-head { display: flex; justify-content: space-between; align-items: center; }
-  .scenes h2 { margin: 0; }
-  .scope { border: 1px solid var(--line); border-radius: var(--r-sm); margin: 1rem 0 .75rem; padding: .5rem .75rem; display: grid; gap: .4rem; }
-  .scope label { display: flex; gap: .4rem; align-items: center; flex-wrap: wrap; }
-  .indent { margin-left: 1.6rem; }
-  .range { display: flex; gap: .5rem; align-items: center; flex-wrap: wrap; }
-  .range input { width: 6rem; }
-  .scene-opts { display: flex; gap: 1rem; align-items: center; flex-wrap: wrap; margin-bottom: .75rem; }
-  .scene-opts label { display: flex; gap: .4rem; align-items: center; }
-  .scene-actions { display: flex; gap: .5rem; align-items: center; flex-wrap: wrap; }
-  .hint { font-size: .85rem; }
-  .warn { color: var(--danger); }
-  .confirm { border: 2px solid var(--bulb); border-radius: var(--r-sm); padding: .75rem 1rem; margin: .75rem 0; }
-  .confirm h3 { margin: 0 0 .4rem; font-size: 1rem; }
-  .roles { margin-top: 1rem; }
-  .roles summary { cursor: pointer; font-weight: 600; }
-  .role-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: .5rem; margin: .5rem 0; }
-  .role-grid label { display: grid; gap: .2rem; font-size: .85rem; color: var(--muted); }
-  @media (max-width: 640px) { .editor { grid-template-columns: 110px 1fr; } }
+  .scope-range { position: absolute; top: 0; bottom: 0; background: var(--glass-press); border-left: 2px dashed var(--ink); border-right: 2px dashed var(--ink); pointer-events: none; }
+  .layer-name { flex: 1; min-width: 0; min-height: 44px; border: 0; padding: 0; background: none; color: var(--ink); font: inherit; font-weight: 600; text-align: left; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
+  .layer-name[aria-pressed='true'] { color: var(--tint-ink); }
+  .rowname .icon-btn { width: 36px; height: 36px; }
+  .swatch-row { display: flex; flex-wrap: wrap; gap: 6px; padding: 10px; border-radius: var(--radius-inner); }
+  .swatch-row input[type='color'] { border-color: rgba(255, 255, 255, .26); background: transparent; }
+  .add-colour { color: var(--on-stage); background: transparent !important; }
+  .tight { grid-template-columns: repeat(auto-fill, minmax(min(100%, 140px), 1fr)); }
+  .check { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; font-size: .9375rem; min-height: 36px; }
+  .indent { margin-left: 28px; }
+  .range { display: flex; gap: 8px; align-items: end; flex-wrap: wrap; }
+  .range input { width: 6.5rem; }
+  .confirm { display: grid; gap: 8px; }
+  .roles summary { cursor: pointer; min-height: 44px; display: flex; align-items: center; }
+  @media (max-width: 640px) { .editor { grid-template-columns: 112px minmax(0, 1fr); } }
 </style>

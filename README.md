@@ -55,19 +55,28 @@ Marquee's core is built around that:
 
 ### What you can do today
 
+The web app has five tabs: **Show**, **Sequences**, **Scenes**, **Schedule**
+and **Lights**. On a phone they sit in a tab bar at the bottom; on a wider
+screen they move to a sidebar. Settings is behind the gear. A red **Stop**
+button is on every screen: one tap blacks out every light and pauses the
+schedule, and the message that follows has a **Turn back on** button. The
+look follows a "Liquid Glass" style: glass only for controls and navigation,
+the lights' own colours as the content, dark and light themes, and Solid
+glass and Reduce motion options in Settings (`docs/ui.md`).
+
 | Area | What it does |
 |---|---|
-| **Show** | The server's clock and a countdown to the next scheduled show, with any reason a scheduled show couldn't play. Play now for a whole playlist (with *Next song*) or a single sequence, a progress bar you can seek, a stop button and a **Blackout** button on every page. **Share guest link** copies a link to a view-only page (`/guest`) for neighbours and visitors: what's playing, the next song, and this week's show times. It needs no token and has no controls or links into the app. A live strip of every light along the top. A getting-started checklist for new projects. |
+| **Show** | The server's clock and a countdown to the next scheduled show, with any reason a scheduled show couldn't play. Play now for a whole playlist (with *Next song*) or a single sequence, a progress bar you can seek, and a stop button for the show. **Share guest link** (top right) copies a link to a view-only page (`/guest`) for neighbours and visitors: what's playing, the next song, and this week's show times. It needs no token and has no controls or links into the app. A live strip of every light at the top, and a capsule above the tab bar on every screen while something is playing. A getting-started checklist for new projects. |
 | **Sequences from a song** | Pick a song from your music folder (searchable). The analysis worker finds beats, bars, sections, onsets and, optionally, stems and lyrics. It then lays out effects each light can actually show. A queue shows progress and warns when the worker is not running. |
 | **Timeline editor** | Timing tracks and layers (name, blend, opacity, order). 13 effects that you drag to move and resize. Palettes, brightness ramps, beat snapping, undo/redo and keyboard nudging. A live preview of what every light will do, before you save. Anything you edit is locked and survives regeneration. |
 | **Scenes** | Ready-made palettes with choreography for a whole sequence, a song section, a time range or one effect. The *Christmas at Hogwarts* collection ships built in. You can create, edit, duplicate and delete your own scenes (`docs/themes.md`). |
 | **Manage everything** | Sequences can be started from scratch, renamed (playlists follow), duplicated and deleted. Devices, playlists, schedules and calibrations can all be created, changed and removed from the UI. |
-| **Schedule** | Playlists, plus time slots that start at a clock time or around sunset or sunrise. Pick days and season months, a last night, a hard curfew and the speaker for that slot's music. Scheduled shows play each song on the speaker with the lights following; Stop during a slot holds the schedule until the slot ends (or *Resume schedule*). |
-| **Devices** | A four-step **Add a device** wizard: ecosystem, connect or pair, pick the device and its catalog model, then draw where it is on the house. Network discovery, a test button, mode switching, and enable or disable. Ecosystems and models are JSON in `catalog/` (`docs/ecosystems.md`). |
-| **Calibrate** | Point a phone camera at a light to measure its delay, synced to the server clock over the WebSocket. A microphone and click track measure speaker delay. Saved measurements can be reset. |
+| **Schedule** | Playlists, plus time slots that start at a clock time or around sunset or sunrise. Pick days and season months, a last night, a hard curfew and the speaker for that slot's music. Scheduled shows play each song on the speaker with the lights following; Stop during a slot holds the schedule until the slot ends (or *Turn schedule back on*). |
+| **Lights** | A card for every light, with its live colours, tier, delay and a **Test** button; details open in a side panel. An **Add a light** wizard: ecosystem, connect or pair, pick the device and its catalog model, then draw where it is on the house. Network discovery, mode switching, and on or off for shows. Ecosystems and models are JSON in `catalog/` (`docs/ecosystems.md`). |
+| **Calibrate** | From the Lights tab. Point a phone camera at a light to measure its delay, synced to the server clock over the WebSocket. A microphone and click track measure speaker delay. Saved measurements can be reset. |
 | **Music** | With Music Assistant connected, the song plays on any speaker it controls. The lights lock to that speaker, follow pause, seek and stop, and correct for its measured delay (`docs/show-mode.md`). Songs come from `<project>/audio/`, which can be a read-only mount of your whole library (`docs/music-library.md`). |
 | **Home Assistant** | A custom integration (HACS-style) with a media player, playlist and sequence selects, a show-mode switch, master brightness, sensors and an emergency stop (`ha-integration/`). |
-| **About and updates** | The running version and build, a check for new commits on GitHub, and an **Update** button that pulls, rebuilds and restarts Marquee from the web app (native installs with the update service). |
+| **About and updates** | In Settings. The running version and build, a check for new commits on GitHub, and an **Update** button that pulls, rebuilds and restarts Marquee from the web app (native installs with the update service). |
 | **AI and MCP** | An MCP endpoint at `/mcp` lets an LLM read the layout and analysis, add effects, apply scenes and check what each light will do. Locked effects are never touched. |
 | **Interop** | Import and export `.xsq`. Import xLights layouts and networks, and `.xtiming` timing tracks. Render to FSEQ v1/v2 for pixel controllers. |
 | **Plugins** | Out-of-process drivers over JSON-RPC (Rust, Python and TypeScript SDKs). Bundled: Caséta LEAP, Home Assistant entities and LiteTunes (`docs/plugin-sdk.md`). |

@@ -5,6 +5,7 @@
   import { api } from '#lib/api';
   import { live } from '#lib/live.svelte';
   import { fmtClock, fmtDate, fmtOffset, fmtSpan, fmtWhen } from '#lib/showtime';
+  import Icon from './Icon.svelte';
 
   let st = $state<any>(null);
   let skew = $state(0); // server time − this device's time
@@ -51,50 +52,42 @@
   const speaker = (x: any) => (x?.player ? `with music on ${x.player_name ?? x.player}` : 'lights only');
 </script>
 
-<section class="clock" aria-label="Server time and schedule">
+<section class="card clock" aria-label="Time and schedule">
   <div class="time">
-    <span class="now" aria-live="off">{st ? fmtClock(now, off, true) : '—'}</span>
-    {#if st}<span class="zone muted">{fmtDate(now, off)} · {st.time_zone ?? fmtOffset(off)}</span>{/if}
+    <span class="title-1 num" aria-live="off">{st ? fmtClock(now, off, true) : '—'}</span>
+    {#if st}<span class="footnote muted">{fmtDate(now, off)} · {st.time_zone ?? fmtOffset(off)}</span>{/if}
   </div>
 
   {#if st}
-    <div class="sched">
+    <div class="sched stack-sm">
       {#if st.active && st.paused}
-        <p><strong>Schedule paused</strong> after Stop. “{st.active.playlist_name}” would run until {fmtClock(st.active.until_ms, off)}.</p>
-        <button class="small" onclick={resume} disabled={busy}>Resume schedule</button>
+        <p class="status"><Icon name="pause" />Schedule paused after Stop</p>
+        <p class="subhead muted">“{st.active.playlist_name}” would run until {fmtClock(st.active.until_ms, off)}.</p>
+        <div><button class="btn btn-sm" onclick={resume} disabled={busy}>Turn schedule back on</button></div>
       {:else if st.active}
-        <p><span class="on" aria-hidden="true"></span><strong>Show time</strong>: “{st.active.playlist_name}”, {speaker(st.active)}</p>
-        {#if st.active.until_ms}<p class="muted">Until {fmtClock(st.active.until_ms, off)} · {fmtSpan(st.active.until_ms - now)} left</p>{/if}
+        <p class="status status-live"><Icon name="check-circle" />Show time</p>
+        <p class="subhead">“{st.active.playlist_name}”, {speaker(st.active)}</p>
+        {#if st.active.until_ms}<p class="subhead muted num">Until {fmtClock(st.active.until_ms, off)} · {fmtSpan(st.active.until_ms - now)} left</p>{/if}
       {:else if st.next}
-        <p class="label muted">Next show</p>
-        <p class="countdown">in {fmtSpan(st.next.at_ms - now)}</p>
-        <p class="muted">“{st.next.playlist_name}” {fmtWhen(st.next.at_ms, now, off)}, {speaker(st.next)}</p>
+        <p class="subhead muted">Next show</p>
+        <p class="title-3 num">in {fmtSpan(st.next.at_ms - now)}</p>
+        <p class="subhead muted">“{st.next.playlist_name}” {fmtWhen(st.next.at_ms, now, off)}, {speaker(st.next)}</p>
       {:else}
-        <p class="muted">No shows scheduled. <a href="/schedule">Set one up</a>.</p>
+        <p class="subhead muted">No shows scheduled. <a href="/schedule">Set one up</a>.</p>
       {/if}
       {#if st.time_zone_unset}
-        <p class="warn" role="status">The server's clock is on UTC, so shows run at UTC times. <a href="/settings#time-zone">Set your time zone</a>.</p>
+        <p class="status status-error" role="status"><Icon name="warning-circle" /><span>Shows run on UTC time. <a href="/settings#time-zone">Set your time zone</a>.</span></p>
       {/if}
       {#if st.problem}
-        <p class="warn" role="status">{st.problem.message}</p>
+        <p class="status status-error" role="status"><Icon name="warning-circle" /><span>{st.problem.message}</span></p>
       {/if}
     </div>
   {/if}
 </section>
 
 <style>
-  .clock { background: var(--panel); border-radius: var(--r-lg); padding: 1rem 1.25rem; margin-bottom: 1rem;
-    display: grid; gap: .75rem; }
-  .time { display: flex; flex-wrap: wrap; align-items: baseline; gap: .25rem .9rem; }
-  .now { font-size: clamp(2rem, 9vw, 2.75rem); font-weight: 700; font-variant-numeric: tabular-nums; letter-spacing: -.01em; line-height: 1.1; }
-  .zone { font-size: .9rem; }
-  .sched p { margin: 0 0 .2rem; }
-  .label { font-size: .8rem; text-transform: uppercase; letter-spacing: .06em; }
-  .countdown { font-size: 1.5rem; font-weight: 650; color: var(--bulb); font-variant-numeric: tabular-nums; }
-  .on { display: inline-block; width: .6rem; height: .6rem; border-radius: 50%; background: var(--live);
-    box-shadow: 0 0 8px var(--live); margin-right: .45rem; vertical-align: .05rem; }
-  .warn { color: var(--bulb); font-size: .9rem; margin-top: .4rem !important; border-left: 3px solid var(--bulb); padding-left: .6rem; }
-  .small { min-height: 34px; padding: .25rem .7rem; font-size: .85rem; margin-top: .3rem; }
-  @media (min-width: 640px) { .clock { grid-template-columns: auto 1fr; align-items: center; gap: 1.5rem; }
-    .time { flex-direction: column; gap: .1rem; } }
+  .clock { display: grid; gap: 12px; }
+  .time { display: grid; gap: 2px; }
+  .status span a { color: inherit; }
+  @media (min-width: 640px) { .clock { grid-template-columns: auto 1fr; align-items: center; gap: 24px; } }
 </style>

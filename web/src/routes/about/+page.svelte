@@ -4,6 +4,7 @@
   // restart). The server can't restart itself; it leaves a request.
   import { onDestroy, onMount } from 'svelte';
   import { api } from '#lib/api';
+  import Icon from '#lib/Icon.svelte';
   import { live } from '#lib/live.svelte';
 
   type Commit = { commit: string; short: string; date: string; subject: string };
@@ -94,11 +95,16 @@
   }
 </script>
 
-<h1>About Marquee</h1>
+<div class="page-head">
+  <div class="stack-sm">
+    <a class="btn btn-plain back" href="/settings"><Icon name="caret-left" />Settings</a>
+    <h1 class="large-title">About Marquee</h1>
+  </div>
+</div>
 
 {#if about}
   <section class="card" aria-labelledby="version-h">
-    <h2 id="version-h">Version</h2>
+    <h2 id="version-h" class="title-3">Version</h2>
     <dl>
       <dt>Version</dt><dd>{about.version}</dd>
       <dt>Build</dt>
@@ -117,19 +123,19 @@
 
   <section class="card" aria-labelledby="updates-h">
     <div class="head">
-      <h2 id="updates-h">Updates</h2>
-      {#if about.source && !busy}<button class="small" onclick={runCheck} disabled={checking}>{checking ? 'Checking…' : 'Check again'}</button>{/if}
+      <h2 id="updates-h" class="title-3">Updates</h2>
+      {#if about.source && !busy}<button class="btn btn-sm" onclick={runCheck} disabled={checking}><Icon name="arrows-clockwise" />{checking ? 'Checking…' : 'Check again'}</button>{/if}
     </div>
 
     {#if busy || status.state === 'failed' || (status.state === 'done' && restartedTo)}
       <div class="progress" class:failed={status.state === 'failed'} aria-live="polite">
-        <p><strong>
-          {#if status.state === 'queued'}Starting the update…
-          {:else if status.state === 'running'}{status.step ?? 'Updating'}…
-          {:else if status.state === 'restarting'}Restarting Marquee…
-          {:else if status.state === 'done'}Updated.
-          {:else}The update didn't finish.{/if}
-        </strong></p>
+        <p class="status" class:status-live={status.state === 'done'} class:status-error={status.state === 'failed'}>
+          {#if status.state === 'queued'}<Icon name="clock" />Starting the update…
+          {:else if status.state === 'running'}<Icon name="download-simple" />{status.step ?? 'Updating'}…
+          {:else if status.state === 'restarting'}<Icon name="arrows-clockwise" />Restarting Marquee…
+          {:else if status.state === 'done'}<Icon name="check-circle" />Updated
+          {:else}<Icon name="warning-circle" />The update didn't finish{/if}
+        </p>
         {#if status.message && status.state !== 'running'}<p>{status.message}</p>{/if}
         {#if busy}<p class="muted">You can leave this page; the update carries on. Shows can't start until it's done.</p>{/if}
         {#if status.log}
@@ -138,7 +144,7 @@
             <pre>{status.log}</pre>
           </details>
         {/if}
-        {#if status.state === 'failed'}<button onclick={() => update()}>Try again</button>{/if}
+        {#if status.state === 'failed'}<button class="btn" onclick={() => update()}>Try again</button>{/if}
       </div>
     {:else if !about.source}
       <p>{about.self_update_reason}</p>
@@ -148,11 +154,11 @@
       <p role="alert">Couldn't check for updates: {checkError}</p>
     {:else if check}
       {#if check.up_to_date && !stale}
-        <p class="ok">You're running the latest version of <code>{check.upstream}</code>.</p>
+        <p class="status status-live"><Icon name="check-circle" /><span>You're running the latest version of <code>{check.upstream}</code></span></p>
       {:else if stale}
         <p>The code on the server is newer than the version running (<code>{check.checkout.slice(0, 7)}</code> vs <code>{about.commit_short}</code>). Rebuild to run it.</p>
       {:else}
-        <p class="new"><strong>{check.behind} update{check.behind === 1 ? '' : 's'} available</strong> on <code>{check.upstream}</code>, latest {when(check.latest.date)}.</p>
+        <p class="status"><Icon name="download-simple" /><span>{check.behind} update{check.behind === 1 ? '' : 's'} available on <code>{check.upstream}</code>, latest {when(check.latest.date)}</span></p>
         <ul class="commits">
           {#each check.commits as c (c.commit)}
             <li>
@@ -168,7 +174,7 @@
       {#if !check.up_to_date || stale}
         {#if about.self_update}
           <div class="actions">
-            <button class="primary" onclick={() => update(stale)} disabled={live.state === 'playing'}>{stale ? 'Rebuild and restart' : 'Update'}</button>
+            <button class="btn btn-prominent" onclick={() => update(stale)} disabled={live.state === 'playing'}><Icon name="download-simple" />{stale ? 'Rebuild and restart' : 'Update'}</button>
             {#if live.state === 'playing'}<span class="muted">Stop the show first: updating restarts Marquee.</span>{:else}<span class="muted">Takes a few minutes. Marquee restarts at the end.</span>{/if}
           </div>
         {:else}
@@ -185,19 +191,17 @@
 {/if}
 
 <style>
-  .card { background: var(--panel); border-radius: var(--r-lg); padding: 1rem 1.2rem; margin-bottom: 1.2rem; max-width: 760px; }
-  .card h2 { margin-top: 0; }
-  .head { display: flex; justify-content: space-between; align-items: center; gap: 1rem; }
-  dl { display: grid; grid-template-columns: max-content 1fr; gap: .4rem 1.2rem; margin: 0; }
-  dt { color: var(--muted); }
-  dd { margin: 0; overflow-wrap: anywhere; }
-  .ok { color: var(--live); }
-  .new { color: var(--bulb); }
-  .commits { list-style: none; padding: 0; display: grid; gap: .35rem; }
-  .commits code { margin-right: .4rem; }
-  .actions { display: flex; align-items: center; gap: .8rem; flex-wrap: wrap; margin: .8rem 0; }
-  .progress { border-left: 4px solid var(--bulb); padding-left: .9rem; }
-  .progress.failed { border-color: var(--danger); }
-  pre { background: var(--sky); padding: .6rem; border-radius: var(--r-sm); max-height: 18rem; overflow: auto; font-size: .8rem; white-space: pre-wrap; }
-  .small { font-size: .85rem; }
+  .back { justify-self: start; margin-left: -8px; min-height: 36px; }
+  .card { display: grid; gap: 12px; max-width: 760px; }
+  .head { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+  dl { display: grid; grid-template-columns: max-content 1fr; gap: 8px 20px; }
+  dt { color: var(--ink-2); font-size: .9375rem; }
+  dd { overflow-wrap: anywhere; }
+  .commits { display: grid; gap: 6px; font-size: .9375rem; }
+  .commits code { margin-right: 6px; }
+  .actions { gap: 12px; }
+  .actions .muted { font-size: .9375rem; }
+  .progress { display: grid; gap: 8px; }
+  pre { background: var(--stage); color: var(--on-stage); padding: 12px; border-radius: var(--radius-inner); max-height: 18rem; overflow: auto; font: .8125rem/1.4 var(--font-mono); white-space: pre-wrap; }
+  .small { font-size: .8125rem; }
 </style>

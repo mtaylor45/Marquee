@@ -30,7 +30,7 @@ The same flow is available as an API (`/api/catalog`,
 A plan (`examples/plans/front-yard.json`) lists devices (catalog model,
 placement, optional `"address": "discover"`) and groups. Apply it with
 `marquee setup apply plan.json`. Then run `marquee setup resolve govee` (or the
-matching button on the Devices page) to fill in the addresses of lights found
+matching button on the Lights tab) to fill in the addresses of lights found
 on the network, matched by model in plan order. Discovery is multicast and only
 reaches the host's own network; for devices on other VLANs, set addresses with
 `marquee setup address <device> <ip>`.

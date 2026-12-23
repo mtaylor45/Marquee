@@ -3,6 +3,28 @@ export function token(): string {
   try { return localStorage.getItem('marquee-token') ?? ''; } catch { return ''; }
 }
 
+export function setToken(t: string): void {
+  try {
+    if (t) localStorage.setItem('marquee-token', t);
+    else localStorage.removeItem('marquee-token');
+  } catch { /* private mode: the token lasts until the tab closes */ }
+}
+
+/** An API error that keeps the HTTP status (401 means the token is missing or wrong). */
+export class ApiError extends Error {
+  status: number;
+  constructor(message: string, status: number) {
+    super(message);
+    this.status = status;
+  }
+}
+
+/** Called once per 401 so the app can ask for the access token. */
+let onUnauthorized: (() => void) | null = null;
+export function whenUnauthorized(fn: () => void): void {
+  onUnauthorized = fn;
+}
+
 export async function api<T = any>(path: string, init: RequestInit & { json?: unknown } = {}): Promise<T> {
   const headers: Record<string, string> = { ...(init.headers as Record<string, string>) };
   const t = token();
@@ -15,7 +37,10 @@ export async function api<T = any>(path: string, init: RequestInit & { json?: un
   const res = await fetch(path, { ...init, headers, body });
   const text = await res.text();
   const data = text ? (() => { try { return JSON.parse(text); } catch { return text; } })() : null;
-  if (!res.ok) throw new Error(data?.error ?? `${res.status} ${res.statusText}`);
+  if (!res.ok) {
+    if (res.status === 401) onUnauthorized?.();
+    throw new ApiError(data?.error ?? `${res.status} ${res.statusText}`, res.status);
+  }
   return data as T;
 }
 

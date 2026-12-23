@@ -3,6 +3,10 @@
   import { beforeNavigate } from '$app/navigation';
   import { api } from '#lib/api';
   import { DAYS, DAY_NAMES, MONTH_NAMES, describeAnchor, describeRule, formatRule, parseRule } from '#lib/rrule';
+  import Icon from '#lib/Icon.svelte';
+  import { useActions } from '#lib/ui.svelte';
+
+  useActions(() => toolbar);
 
   let schedules = $state<any[]>([]);
   let playlists = $state<any[]>([]);
@@ -91,10 +95,10 @@
       <option value="sunset">Sunset</option><option value="sunrise">Sunrise</option><option value="clock">A clock time</option>
     </select>
     {#if a.kind === 'clock'}
-      <input type="time" bind:value={a.hhmm} aria-label="{label}: time" />
+      <input class="input" type="time" bind:value={a.hhmm} aria-label="{label}: time" />
     {:else}
       <span class="offset">
-        <input type="number" min="0" max="240" step="5" value={Math.abs(a.offset_min ?? 0)} onchange={(e) => setOffset(a, Number((e.target as HTMLInputElement).value), (a.offset_min ?? 0) < 0 ? -1 : 1)} aria-label="{label}: minutes" />
+        <input class="input" type="number" min="0" max="240" step="5" value={Math.abs(a.offset_min ?? 0)} onchange={(e) => setOffset(a, Number((e.target as HTMLInputElement).value), (a.offset_min ?? 0) < 0 ? -1 : 1)} aria-label="{label}: minutes" />
         <span>min</span>
         <select value={(a.offset_min ?? 0) < 0 ? 'before' : 'after'} onchange={(e) => setOffset(a, Math.abs(a.offset_min ?? 0), (e.target as HTMLSelectElement).value === 'before' ? -1 : 1)} aria-label="{label}: before or after">
           <option value="after">after</option><option value="before">before</option>
@@ -104,37 +108,36 @@
   </fieldset>
 {/snippet}
 
-<div class="head">
-  <h1>Schedule</h1>
-  <div class="save">
-    {#if dirty}<span class="unsaved">Unsaved changes</span>{/if}
-    <button class="primary" onclick={save} disabled={!dirty}>Save schedule</button>
-  </div>
-</div>
-<p class="muted">Shows start on their own, at a clock time or around sunset, on the days you pick, and always stop by the curfew.</p>
-{#if msg}<p aria-live="polite">{msg}</p>{/if}
+{#snippet toolbar()}
+  <button class="btn" class:btn-prominent={dirty} onclick={save} disabled={!dirty}>{dirty ? 'Save' : 'Saved'}</button>
+{/snippet}
+
+<div class="page-head"><h1 class="large-title">Schedule</h1></div>
+<p class="help">Shows start on their own, at a clock time or around sunset, on the days you pick, and always stop by the curfew.</p>
+{#if dirty}<p class="status" role="status"><Icon name="info" />Unsaved changes. Press Save at the top.</p>{/if}
+{#if msg}<p class="callout" aria-live="polite">{msg}</p>{/if}
 
 {#if loaded && !schedules.length}
-  <section class="quick">
-    <h2>Start quickly</h2>
+  <section class="card stack">
+    <h2 class="title-3">Start quickly</h2>
     {#if sequences.length}
-      <p>Play all {sequences.length} sequence{sequences.length === 1 ? '' : 's'} in a loop every evening, from 15 minutes after sunset until 22:00. You can change everything afterwards.</p>
-      <button class="primary" onclick={quickStart}>Set up an evening show</button>
+      <p class="subhead">Play all {sequences.length} sequence{sequences.length === 1 ? '' : 's'} in a loop every evening, from 15 minutes after sunset until 22:00. You can change everything afterwards.</p>
+      <div><button class="btn btn-prominent" onclick={quickStart}><Icon name="moon" />Set up an evening show</button></div>
     {:else}
-      <p class="muted">Make a sequence first on the <a href="/sequences">Sequences</a> page; then come back to choose when it plays.</p>
+      <p class="subhead muted">Make a sequence first on the <a href="/sequences">Sequences</a> tab; then come back to choose when it plays.</p>
     {/if}
   </section>
 {/if}
 
-<section>
+<section class="section">
   <h2>When</h2>
   {#each schedules as s, si (s.id)}
     {@const rule = parseRule(s.rrule)}
-    <div class="card" class:off={!s.enabled}>
+    <div class="card slot">
       <div class="card-head">
-        <label class="check"><input type="checkbox" bind:checked={s.enabled} /> {s.enabled ? 'On' : 'Off'}</label>
-        <p class="summary"><strong>{describeRule(rule)}</strong>, {describeAnchor(s.start)} until {describeAnchor(s.end)}{s.curfew ? ` (never after ${s.curfew})` : ''}: {playlistName(s.playlist)}, {describeSpeaker(s)}</p>
-        <button class="small" onclick={() => schedules.splice(si, 1)} aria-label="Remove this time slot">Remove</button>
+        <label class="switch" title={s.enabled ? 'On' : 'Off'}><input type="checkbox" bind:checked={s.enabled} aria-label="Time slot on" /><span></span></label>
+        <p class="summary subhead"><strong>{describeRule(rule)}</strong>, {describeAnchor(s.start)} until {describeAnchor(s.end)}{s.curfew ? ` (never after ${s.curfew})` : ''}: {playlistName(s.playlist)}, {describeSpeaker(s)}{s.enabled ? '' : ' · Off'}</p>
+        <button class="icon-btn btn-destructive" onclick={() => schedules.splice(si, 1)} aria-label="Remove this time slot"><Icon name="trash" /></button>
       </div>
 
       <div class="what">
@@ -155,55 +158,56 @@
       {/if}
 
       {#if rule.advanced}
-        <label>Days (RRULE) <input bind:value={s.rrule} /></label>
+        <label>Days (RRULE) <input class="input" bind:value={s.rrule} /></label>
         <p class="muted small-print">This rule uses options the day picker can't show, so it is edited as text.</p>
       {:else}
         <fieldset class="chips">
-          <legend>Days</legend>
+          <legend class="subhead">Days</legend>
           <button type="button" class="chip" aria-pressed={rule.days.length === 7} onclick={() => setRule(s, (r) => (r.days = r.days.length === 7 ? [] : [...DAYS]))}>Every day</button>
           {#each DAYS as d}
             <button type="button" class="chip" aria-pressed={rule.days.includes(d)} onclick={() => setRule(s, (r) => (r.days = toggle(r.days, d)))}>{DAY_NAMES[d]}</button>
           {/each}
         </fieldset>
         <fieldset class="chips">
-          <legend>Season</legend>
+          <legend class="subhead">Season</legend>
           <button type="button" class="chip" aria-pressed={rule.months.length === 0} onclick={() => setRule(s, (r) => (r.months = []))}>All year</button>
           {#each MONTH_NAMES as m, mi}
             <button type="button" class="chip" aria-pressed={rule.months.includes(mi + 1)} onclick={() => setRule(s, (r) => (r.months = toggle(r.months, mi + 1)))}>{m}</button>
           {/each}
         </fieldset>
         <label class="until">Last night (optional)
-          <input type="date" value={rule.until} onchange={(e) => setRule(s, (r) => (r.until = (e.target as HTMLInputElement).value))} />
+          <input class="input" type="date" value={rule.until} onchange={(e) => setRule(s, (r) => (r.until = (e.target as HTMLInputElement).value))} />
         </label>
       {/if}
 
       <div class="times">
         {@render anchor(s, 'start', 'Starts')}
         {@render anchor(s, 'end', 'Ends')}
-        <label class="curfew">Never later than <input type="time" value={s.curfew ?? ''} onchange={(e) => (s.curfew = (e.target as HTMLInputElement).value || null)} /></label>
+        <label class="curfew">Never later than <input class="input" type="time" value={s.curfew ?? ''} onchange={(e) => (s.curfew = (e.target as HTMLInputElement).value || null)} /></label>
       </div>
     </div>
   {/each}
-  <button onclick={() => addSchedule()} disabled={!playlists.length} title={playlists.length ? '' : 'Add a playlist first'}>Add a time slot</button>
+  <div><button class="btn" onclick={() => addSchedule()} disabled={!playlists.length} title={playlists.length ? '' : 'Add a playlist first'}><Icon name="plus" />Add a time slot</button></div>
 </section>
 
-<section>
+<section class="section">
   <h2>What plays</h2>
   {#each playlists as p, pi (p.id)}
     <div class="card">
       <div class="card-head">
-        <label class="grow">Name <input bind:value={p.name} /></label>
-        <button class="small" onclick={() => removePlaylist(pi)} aria-label="Remove playlist {p.name}">Remove</button>
+        <label class="grow">Name <input class="input" bind:value={p.name} /></label>
+        <button class="icon-btn btn-destructive" onclick={() => removePlaylist(pi)} aria-label="Remove playlist {p.name}"><Icon name="trash" /></button>
       </div>
       {#if p.items.length}
-        <ol class="items">
+        <ol class="list items">
           {#each p.items as item, i}
             <li>
-              <span>{item.name ?? item.kind}</span>
-              <span class="row-actions">
-                <button class="small" disabled={i === 0} onclick={() => p.items.splice(i - 1, 0, p.items.splice(i, 1)[0])} aria-label="Move {item.name ?? item.kind} up">↑</button>
-                <button class="small" disabled={i === p.items.length - 1} onclick={() => p.items.splice(i + 1, 0, p.items.splice(i, 1)[0])} aria-label="Move {item.name ?? item.kind} down">↓</button>
-                <button class="small" onclick={() => p.items.splice(i, 1)} aria-label="Remove {item.name ?? item.kind}">Remove</button>
+              <span class="num footnote muted">{i + 1}</span>
+              <span class="row-link"><span class="t"><b>{item.name ?? item.kind}</b></span></span>
+              <span class="trail">
+                <button class="icon-btn" disabled={i === 0} onclick={() => p.items.splice(i - 1, 0, p.items.splice(i, 1)[0])} aria-label="Move {item.name ?? item.kind} up"><Icon name="arrow-up" /></button>
+                <button class="icon-btn" disabled={i === p.items.length - 1} onclick={() => p.items.splice(i + 1, 0, p.items.splice(i, 1)[0])} aria-label="Move {item.name ?? item.kind} down"><Icon name="arrow-down" /></button>
+                <button class="icon-btn" onclick={() => p.items.splice(i, 1)} aria-label="Remove {item.name ?? item.kind}"><Icon name="x" /></button>
               </span>
             </li>
           {/each}
@@ -218,50 +222,38 @@
           </select>
         </label>
         {#if sequences.some((s) => !p.items.some((it: any) => it.name === s))}
-          <button class="small" onclick={() => sequences.filter((s) => !p.items.some((it: any) => it.name === s)).forEach((name) => p.items.push({ kind: 'sequence', name }))}>Add all the others</button>
+          <button class="btn btn-sm" onclick={() => sequences.filter((s) => !p.items.some((it: any) => it.name === s)).forEach((name) => p.items.push({ kind: 'sequence', name }))}>Add all the others</button>
         {/if}
       </div>
       <div class="opts">
-        <label class="check"><input type="checkbox" bind:checked={p.repeat} /> Repeat until the time slot ends</label>
-        <label class="check"><input type="checkbox" bind:checked={p.shuffle} /> Shuffle</label>
+        <label class="check-row"><span>Repeat until the time slot ends</span><span class="switch"><input type="checkbox" bind:checked={p.repeat} /><span></span></span></label>
+        <label class="check-row"><span>Shuffle</span><span class="switch"><input type="checkbox" bind:checked={p.shuffle} /><span></span></span></label>
       </div>
     </div>
   {/each}
-  <button onclick={() => addPlaylist()}>Add a playlist</button>
+  <div><button class="btn" onclick={() => addPlaylist()}><Icon name="plus" />Add a playlist</button></div>
 </section>
 
 <style>
-  section { margin-bottom: 2rem; }
-  .head { display: flex; justify-content: space-between; align-items: center; gap: 1rem; flex-wrap: wrap; }
-  .save { display: flex; gap: .75rem; align-items: center; }
-  .unsaved { color: var(--bulb); font-size: .9rem; }
-  .quick { background: var(--panel); border-radius: var(--r-lg); padding: 1rem 1.25rem; border-left: 4px solid var(--bulb); }
-  .quick h2 { margin-top: 0; }
-  .card { background: var(--panel); border-radius: var(--r-lg); padding: 1rem; margin-bottom: 1rem; display: grid; gap: .85rem; }
-  .card.off { opacity: .65; }
-  .card-head { display: flex; gap: 1rem; align-items: center; flex-wrap: wrap; }
-  .summary { flex: 1; margin: 0; min-width: 200px; }
-  .card label { display: grid; gap: .3rem; color: var(--muted); }
+  .card { display: grid; gap: 16px; }
+  .slot:has(.card-head input:not(:checked)) > :not(.card-head) { opacity: .6; }
+  .card-head { display: flex; gap: 12px; align-items: center; }
+  .summary { flex: 1; min-width: 0; }
+  .card label:not(.switch):not(.check-row) { display: grid; gap: 6px; color: var(--ink-2); font-size: .9375rem; }
   .grow { flex: 1; }
-  .what { display: grid; gap: .85rem; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); }
-  .check { display: flex !important; align-items: center; gap: .5rem; }
-  fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
-  legend { color: var(--muted); padding: 0; margin-bottom: .3rem; }
-  .chips { display: flex; flex-wrap: wrap; gap: .3rem; }
-  .chips legend { width: 100%; }
-  .chip { min-height: 32px; padding: .2rem .6rem; font-size: .85rem; border-radius: 999px; }
-  .chip[aria-pressed='true'] { background: var(--bulb); color: #241a00; border-color: var(--bulb); font-weight: 700; }
-  .until { max-width: 220px; }
-  .times { display: flex; gap: 1.5rem; flex-wrap: wrap; align-items: end; }
-  .anchor { display: flex; gap: .4rem; align-items: center; flex-wrap: wrap; }
-  .offset { display: flex; gap: .3rem; align-items: center; }
-  .offset input { width: 5rem; }
-  .items { margin: 0; padding-left: 1.4rem; display: grid; gap: .2rem; }
-  .items li > * { vertical-align: middle; }
-  .items li { padding: .15rem 0; }
-  .items li span:first-child { margin-right: .6rem; }
-  .row-actions { display: inline-flex; gap: .3rem; }
-  .add-row, .opts { display: flex; gap: 1rem; align-items: end; flex-wrap: wrap; }
-  .small { min-height: 30px; padding: .2rem .5rem; font-size: .8rem; }
-  .small-print { font-size: .85rem; margin: 0; }
+  .what { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); }
+  .chips { flex-wrap: wrap; }
+  .chips legend { width: 100%; color: var(--ink-2); margin-bottom: 6px; }
+  .chip { background: var(--surface-2); }
+  .until { max-width: 240px; }
+  .times { display: flex; gap: 16px 24px; flex-wrap: wrap; align-items: end; }
+  .anchor { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .anchor legend { color: var(--ink-2); font-weight: 400; font-size: .9375rem; margin-bottom: 6px; }
+  .offset { display: flex; gap: 6px; align-items: center; }
+  .offset input { width: 5.5rem; }
+  .items { background: var(--surface-2); }
+  .items .num { width: 1.5rem; text-align: right; }
+  .add-row { display: flex; gap: 12px; align-items: end; flex-wrap: wrap; }
+  .opts { display: grid; gap: 0; }
+  .small-print { font-size: .8125rem; }
 </style>

@@ -1,6 +1,16 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { api } from '#lib/api';
+  import { api, setToken, token } from '#lib/api';
+  import { appearance } from '#lib/appearance.svelte';
+  import Icon from '#lib/Icon.svelte';
+  import { useActions } from '#lib/ui.svelte';
+
+  useActions(() => toolbar);
+  let hasToken = $state(false);
+  function signOut() {
+    setToken('');
+    location.reload();
+  }
 
   let s = $state<any>(null);
   let ma = $state({ url: '', token: '', player_id: '' });
@@ -13,6 +23,8 @@
   const zones: string[] = (Intl as any).supportedValuesOf?.('timeZone') ?? [browserZone];
 
   onMount(async () => {
+    appearance.load();
+    hasToken = !!token();
     players = (await api('/api/music/players').catch(() => ({ players: [] }))).players ?? [];
     s = await api('/api/settings');
     s.time_zone ??= '';
@@ -39,8 +51,8 @@
     );
   }
 
-  async function save(ev: SubmitEvent) {
-    ev.preventDefault();
+  async function save(ev?: SubmitEvent) {
+    ev?.preventDefault();
     const body = { ...s, time_zone: s.time_zone || null, public_url: s.public_url || null, music_assistant: ma.url ? { url: ma.url, token: ma.token, player_id: ma.player_id || null } : null };
     try {
       await api('/api/settings', { method: 'PUT', json: body });
@@ -54,62 +66,119 @@
   }
 </script>
 
-<h1>Settings</h1>
+{#snippet toolbar()}
+  <button class="btn btn-prominent" type="submit" form="settings-form" disabled={!s}>Save</button>
+{/snippet}
+
+<div class="page-head"><h1 class="large-title">Settings</h1></div>
+{#if msg}<p class="callout" aria-live="polite">{msg}</p>{/if}
+
+<section class="section" aria-labelledby="look-h">
+  <h2 id="look-h">Appearance</h2>
+  <p class="help">These apply straight away, on this device only.</p>
+  <ul class="list">
+    <li class="setting">
+      <span class="row-link"><span class="t"><b>Theme</b></span></span>
+      <div class="segmented" role="radiogroup" aria-label="Theme">
+        <button role="radio" aria-checked={appearance.theme === 'auto'} onclick={() => appearance.setTheme('auto')}>Auto</button>
+        <button role="radio" aria-checked={appearance.theme === 'day'} onclick={() => appearance.setTheme('day')}>Light</button>
+        <button role="radio" aria-checked={appearance.theme === 'night'} onclick={() => appearance.setTheme('night')}>Dark</button>
+      </div>
+    </li>
+    <li class="setting">
+      <span class="row-link"><span class="t"><b>Glass</b><span>Solid is easier to read over busy content</span></span></span>
+      <div class="segmented" role="radiogroup" aria-label="Glass">
+        <button role="radio" aria-checked={appearance.glass === 'clear'} onclick={() => appearance.setGlass('clear')}>Clear</button>
+        <button role="radio" aria-checked={appearance.glass === 'solid'} onclick={() => appearance.setGlass('solid')}>Solid</button>
+      </div>
+    </li>
+    <li>
+      <label class="row-link" for="reduce-motion"><span class="t"><b>Reduce motion</b><span>Turns off sliding and springy animations</span></span></label>
+      <span class="switch"><input id="reduce-motion" type="checkbox" checked={appearance.reduceMotion} onchange={(e) => appearance.setReduceMotion((e.target as HTMLInputElement).checked)} /><span></span></span>
+    </li>
+  </ul>
+</section>
+
 {#if s}
-  <form onsubmit={save}>
-    <section>
-      <h2>Music Assistant</h2>
-      <p class="muted">Marquee hands each song to Music Assistant, which plays it on the speaker you choose; the lights follow the speaker.</p>
-      <label>Address <input bind:value={ma.url} placeholder="ws://music-assistant.local:8095/ws" /></label>
-      <label>Long-lived token <input type="password" bind:value={ma.token} autocomplete="off" placeholder="From Music Assistant settings → Security" /></label>
-      {#if players.length}
-        <label>Default speaker
-          <select bind:value={ma.player_id}>
-            <option value="">None (lights only)</option>
-            {#each players as p}<option value={p.player_id}>{p.name ?? p.player_id}</option>{/each}
-            {#if ma.player_id && !players.some((p) => p.player_id === ma.player_id)}<option value={ma.player_id}>{ma.player_id} (not found)</option>{/if}
+  <form id="settings-form" class="stack sections" onsubmit={save}>
+    <section class="section" aria-labelledby="music-h">
+      <h2 id="music-h">Music Assistant</h2>
+      <div class="card stack">
+        <p class="help">Marquee hands each song to Music Assistant, which plays it on the speaker you choose; the lights follow the speaker.</p>
+        <label class="label"><span>Address</span><input class="input" bind:value={ma.url} placeholder="ws://music-assistant.local:8095/ws" /></label>
+        <label class="label"><span>Long-lived token</span><input class="input" type="password" bind:value={ma.token} autocomplete="off" placeholder="From Music Assistant settings → Security" /></label>
+        {#if players.length}
+          <label class="label"><span>Default speaker</span>
+            <select bind:value={ma.player_id}>
+              <option value="">None (lights only)</option>
+              {#each players as p}<option value={p.player_id}>{p.name ?? p.player_id}</option>{/each}
+              {#if ma.player_id && !players.some((p) => p.player_id === ma.player_id)}<option value={ma.player_id}>{ma.player_id} (not found)</option>{/if}
+            </select>
+          </label>
+        {:else}
+          <label class="label"><span>Default speaker</span><input class="input" bind:value={ma.player_id} placeholder="Music Assistant player id (optional)" /></label>
+          {#if ma.url}<p class="help">Save to connect and list your speakers here.</p>{/if}
+        {/if}
+        <p class="help">Scheduled shows play their music here unless a time slot picks another speaker, and Play now starts with it selected. <a href="/calibrate">Measure a speaker's delay</a>.</p>
+        <label class="label"><span>Address speakers use to reach Marquee</span>
+          <input class="input" bind:value={s.public_url} placeholder="Leave empty to detect, e.g. http://192.168.1.10:8070" />
+        </label>
+        <p class="help">Speakers download the song from Marquee. If they can't reach it (different network, a proxy), set the address here.</p>
+      </div>
+    </section>
+
+    <section class="section" aria-labelledby="loc-h">
+      <h2 id="loc-h">Location and time</h2>
+      <div class="card stack">
+        <div class="form-grid">
+          <label class="label"><span>Latitude</span><input class="input" type="number" step="0.0001" bind:value={s.latitude} /></label>
+          <label class="label"><span>Longitude</span><input class="input" type="number" step="0.0001" bind:value={s.longitude} /></label>
+        </div>
+        <div class="actions"><button class="btn btn-sm" type="button" onclick={useMyLocation}><Icon name="house-line" />Use this device's location</button>{#if locMsg}<span class="help" aria-live="polite">{locMsg}</span>{/if}</div>
+        <label class="label" id="time-zone"><span>Time zone</span>
+          <select bind:value={s.time_zone}>
+            <option value="">Server's time zone ({hostZone ?? 'unknown'})</option>
+            {#each zones as z}<option value={z}>{z.replaceAll('_', ' ')}</option>{/each}
+            {#if s.time_zone && !zones.includes(s.time_zone)}<option value={s.time_zone}>{s.time_zone}</option>{/if}
           </select>
         </label>
-      {:else}
-        <label>Default speaker <input bind:value={ma.player_id} placeholder="Music Assistant player id (optional)" /></label>
-        {#if ma.url}<p class="muted">Save to connect and list your speakers here.</p>{/if}
-      {/if}
-      <p class="muted">Scheduled shows play their music here unless a time slot picks another speaker, and Play now starts with it selected.</p>
-      <label>Address speakers use to reach Marquee
-        <input bind:value={s.public_url} placeholder="Leave empty to detect, e.g. http://192.168.1.10:8070" />
-      </label>
-      <p class="muted">Speakers download the song from Marquee. If they can't reach it (different network, a proxy), set the address here.</p>
-    </section>
-    <section>
-      <h2>Location and safety</h2>
-      <div class="grid">
-        <label>Latitude <input type="number" step="0.0001" bind:value={s.latitude} /></label>
-        <label>Longitude <input type="number" step="0.0001" bind:value={s.longitude} /></label>
-        <label>Flashing limit (per second) <input type="number" min="0.5" max="8" step="0.5" bind:value={s.strobe_cap_hz} /></label>
-        <label>Master brightness <input type="range" min="0" max="1" step="0.05" bind:value={s.master_brightness} /></label>
+        {#if hostUtc}<p class="status status-error" role="status"><Icon name="warning-circle" /><span>The server's clock is on UTC. Pick your time zone{browserZone ? ` (this device is on ${browserZone.replaceAll('_', ' ')})` : ''} and save, or shows start at UTC times.</span></p>{/if}
+        <p class="help">Sunset times come from the location. Show times and the clock use the time zone, with daylight saving.</p>
       </div>
-      <label id="time-zone">Time zone
-        <select bind:value={s.time_zone}>
-          <option value="">Server's time zone ({hostZone ?? 'unknown'})</option>
-          {#each zones as z}<option value={z}>{z.replaceAll('_', ' ')}</option>{/each}
-          {#if s.time_zone && !zones.includes(s.time_zone)}<option value={s.time_zone}>{s.time_zone}</option>{/if}
-        </select>
-      </label>
-      {#if hostUtc}<p class="warn" role="status">The server's clock is on UTC. Pick your time zone{browserZone ? ` (this device is on ${browserZone.replaceAll('_', ' ')})` : ''} and save, or shows start at UTC times.</p>{/if}
-      <div class="loc"><button type="button" onclick={useMyLocation}>Use this device's location</button>{#if locMsg}<span class="muted" aria-live="polite">{locMsg}</span>{/if}</div>
-      <p class="muted">Sunset times come from the location. Show times and the clock use the time zone, with daylight saving. Flashing is never faster than 8 per second, whatever is set here.</p>
     </section>
-    <button class="primary">Save settings</button>
-    {#if msg}<p aria-live="polite">{msg}</p>{/if}
+
+    <section class="section" aria-labelledby="safety-h">
+      <h2 id="safety-h">Brightness and safety</h2>
+      <div class="card stack">
+        <div class="field">
+          <label for="master">Brightness</label>
+          <input id="master" class="slider" type="range" min="0" max="1" step="0.05" bind:value={s.master_brightness} style="--v:{s.master_brightness * 100}%" />
+          <output for="master">{Math.round(s.master_brightness * 100)}%</output>
+        </div>
+        <label class="label"><span>Flashing limit (flashes per second)</span><input class="input" type="number" min="0.5" max="8" step="0.5" bind:value={s.strobe_cap_hz} /></label>
+        <p class="help">Flashing is never faster than 8 per second, whatever is set here.</p>
+      </div>
+    </section>
+
+    <div><button class="btn">Save settings</button></div>
   </form>
 {/if}
 
+<section class="section" aria-labelledby="more-h">
+  <h2 id="more-h">More</h2>
+  <ul class="list">
+    <li><a class="row-link" href="/about"><Icon name="info" /><span class="t"><b>About and updates</b><span>Version, release notes and updating Marquee</span></span><Icon name="caret-right" /></a></li>
+    <li><a class="row-link" href="/guest" target="_blank" rel="noopener"><Icon name="eye" /><span class="t"><b>Guest page</b><span>The view-only page for neighbours</span></span><Icon name="arrow-square-out" /></a></li>
+    {#if hasToken}
+      <li><button class="row-link" onclick={signOut}><Icon name="x" /><span class="t"><b>Sign out on this device</b><span>Forget the access token saved here</span></span></button></li>
+    {/if}
+  </ul>
+</section>
+
 <style>
-  form { display: grid; gap: 1.5rem; max-width: 720px; }
-  section { display: grid; gap: .75rem; background: var(--panel); border-radius: var(--r-lg); padding: 1.25rem; }
-  label { display: grid; gap: .3rem; color: var(--muted); }
-  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: .75rem; }
-  button { justify-self: start; }
-  .warn { color: var(--bulb); border-left: 3px solid var(--bulb); padding-left: .6rem; margin: 0; }
-  .loc { display: flex; gap: .75rem; align-items: center; flex-wrap: wrap; }
+  .sections { gap: 24px; }
+  .setting { flex-wrap: wrap; padding-top: 10px !important; padding-bottom: 10px !important; }
+  .setting .row-link { min-width: 160px; }
+  .setting .segmented { flex: 0 1 300px; }
+  .field { grid-template-columns: 92px 1fr 52px; }
 </style>
