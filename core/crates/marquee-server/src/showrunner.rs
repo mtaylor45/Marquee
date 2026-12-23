@@ -132,6 +132,25 @@ impl Scheduler {
         }
     }
 
+    /// Stop (the red button) was pressed: like `stopped_by_hand`, and also
+    /// hold any time slot that is on even when no song is playing right now
+    /// (between songs, or a show that hadn't started yet), so the schedule
+    /// doesn't bring the lights straight back. Undone by `resume` or when
+    /// the time slot ends.
+    pub fn stopped_all(&self) {
+        self.stopped_by_hand();
+        let mut g = self.inner.lock().unwrap();
+        if g.paused.is_none() {
+            g.paused = Some(HOLD_ANY.into());
+        }
+    }
+
+    /// Whether Stop is holding the schedule (resolved to a time slot at the
+    /// next tick, or cleared if none is on).
+    pub fn holding(&self) -> bool {
+        self.inner.lock().unwrap().paused.is_some()
+    }
+
     /// Play a playlist now, from the top, on `player` ("" = lights only).
     /// The caller stops whatever is playing; the runner starts the first song.
     pub fn play_playlist(&self, playlist: &str, player: &str) {
@@ -628,6 +647,18 @@ mod tz_tests {
             time_zone: zone.map(String::from),
             ..Settings::default()
         }
+    }
+
+    #[test]
+    fn stop_holds_the_schedule_even_between_songs() {
+        let s = Scheduler::new();
+        // Nothing running (between songs): stopped_by_hand alone wouldn't hold.
+        s.stopped_by_hand();
+        assert!(!s.holding());
+        s.stopped_all();
+        assert!(s.holding());
+        s.resume();
+        assert!(!s.holding());
     }
 
     #[test]

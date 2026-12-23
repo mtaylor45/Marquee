@@ -6,6 +6,17 @@
   import ScenePicker from '#lib/ScenePicker.svelte';
   import { title as songTitle, type Song } from '#lib/songs';
   import { findScene, motionLabel, type Scene, type Theme } from '#lib/scenes';
+  import Icon from '#lib/Icon.svelte';
+  import Panel from '#lib/Panel.svelte';
+  import { ui, useActions } from '#lib/ui.svelte';
+
+  // How to make a new sequence: from a song (the usual way), blank, or imported.
+  let makeMode = $state<'song' | 'blank' | 'import'>('song');
+  function openNew(mode: 'song' | 'blank' | 'import', ev?: Event) {
+    makeMode = mode;
+    ui.open('new-sequence', ev?.currentTarget ?? null);
+  }
+  useActions(() => toolbar);
 
   let sequences = $state<string[]>([]);
   let msg = $state('');
@@ -137,6 +148,7 @@
       const r = await api(`/api/import/xsq/${encodeURIComponent(name)}`, { method: 'POST', body: await f.text() });
       msg = r.lossiness.length ? `Imported ${name}. Not carried over: ${r.lossiness.join('; ')}` : `Imported ${name}.`;
       sequences = await api('/api/sequences');
+      ui.close();
     } catch (e) { msg = `Import failed: ${(e as Error).message}`; }
   }
 
@@ -160,172 +172,183 @@
   }
 </script>
 
-<h1>Sequences</h1>
-{#if sequences.length}
-  <ul class="list">
-    {#each sequences as s}
-      <li>
-        {#if renaming === s}
-          <form class="rename" onsubmit={rename}>
-            <input bind:value={newName} aria-label="New name for {s}" required pattern="[A-Za-z0-9 _.\-]+" title="Letters, numbers, spaces, - and _" onkeydown={(e) => { if (e.key === 'Escape') renaming = null; }} />
-            <button class="small primary">Save</button>
-            <button type="button" class="small" onclick={() => (renaming = null)}>Cancel</button>
-          </form>
-        {:else}
-          <a href="/sequences/{encodeURIComponent(s)}">{s}</a>
-          <span class="row-actions">
-            <a class="btn small" href="/sequences/{encodeURIComponent(s)}" aria-label="Edit {s}">Edit</a>
-            <button class="small" onclick={() => play(s)} aria-label="Play {s}">Play</button>
-            <details class="more" ontoggle={onMenuToggle}>
-              <summary class="btn small" aria-label="More actions for {s}">More</summary>
-              <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-              <div class="menu" onclick={closeMenu}>
-                <button class="small" onclick={() => startRename(s)}>Rename</button>
-                <button class="small" onclick={() => duplicate(s)}>Duplicate</button>
-                <button class="small danger" onclick={() => remove(s)}>Delete</button>
-              </div>
-            </details>
-          </span>
-        {/if}
-      </li>
-    {/each}
-  </ul>
-{:else}
-  <p class="muted">No sequences yet. Generate one from a song below, or import one from xLights.</p>
-{/if}
-{#if msg}<p aria-live="polite">{msg}</p>{/if}
+{#snippet toolbar()}
+  <button class="btn" onclick={(e) => openNew('song', e)}><Icon name="plus" />New</button>
+{/snippet}
+
+<div class="page-head"><h1 class="large-title">Sequences</h1></div>
+
+{#if msg}<p class="callout" aria-live="polite">{msg}</p>{/if}
 
 {#if jobs.length || (worker && !worker.alive)}
-  <section class="queue" aria-labelledby="queue-h">
+  <section class="section" aria-labelledby="queue-h">
     <h2 id="queue-h">Being generated</h2>
     {#if worker && !worker.alive}
-      <div class="worker-down" role="status">
-        <strong>The analysis worker isn't running{worker.last_seen ? ` (last seen ${ago(now - worker.last_seen)} ago)` : ''}.</strong>
-        Songs wait here until it starts. On the server, run <code>marquee-worker watch --project &lt;your project folder&gt;</code> (or start the <code>worker</code> container).
+      <div class="card stack-sm" role="status">
+        <p class="status status-error"><Icon name="warning-circle" />The analysis worker isn't running{worker.last_seen ? ` (last seen ${ago(now - worker.last_seen)} ago)` : ''}</p>
+        <p class="help">Songs wait here until it starts. On the server, run <code>marquee-worker watch --project &lt;your project folder&gt;</code> (or start the <code>worker</code> container).</p>
       </div>
     {/if}
     {#if jobs.length}
-      <ul class="jobs">
+      <ul class="list">
         {#each jobs as j (j.job)}
-          <li class="job {j.state}">
-            <span class="state">{j.state === 'queued' ? 'Waiting' : j.state === 'running' ? 'Generating' : j.state === 'done' ? 'Ready' : 'Failed'}</span>
-            <span class="what"><strong>{j.sequence}</strong><span class="muted">{` · ${describeJob(j, now)}`}</span>
-              {#if j.error}<br /><span class="err">{j.error}</span>{/if}
-            </span>
-            <span class="row-actions">
-              {#if j.state === 'done'}<a class="btn small" href="/sequences/{encodeURIComponent(j.sequence)}">Open</a>{/if}
-              {#if j.state === 'queued'}<button class="small" onclick={() => removeJob(j)} aria-label="Cancel {j.sequence}">Cancel</button>{/if}
-              {#if j.state === 'done' || j.state === 'error'}<button class="small" onclick={() => removeJob(j)} aria-label="Clear {j.sequence} from the list">Clear</button>{/if}
+          <li>
+            <span class="row-link"><span class="t">
+              <b>{j.sequence}</b>
+              <span class="job-state">
+                {#if j.state === 'queued'}<span class="status"><Icon name="clock" />Waiting</span>
+                {:else if j.state === 'running'}<span class="status"><Icon name="waveform" />Generating</span>
+                {:else if j.state === 'done'}<span class="status status-live"><Icon name="check-circle" />Ready</span>
+                {:else}<span class="status status-error"><Icon name="warning-circle" />Failed</span>{/if}
+                <span class="muted"> · {describeJob(j, now)}</span>
+              </span>
+              {#if j.error}<span class="err">{j.error}</span>{/if}
+            </span></span>
+            <span class="trail">
+              {#if j.state === 'done'}<a class="btn btn-sm" href="/sequences/{encodeURIComponent(j.sequence)}">Open</a>{/if}
+              {#if j.state === 'queued'}<button class="btn btn-sm" onclick={() => removeJob(j)} aria-label="Cancel {j.sequence}">Cancel</button>{/if}
+              {#if j.state === 'done' || j.state === 'error'}<button class="icon-btn" onclick={() => removeJob(j)} aria-label="Clear {j.sequence} from the list"><Icon name="x" /></button>{/if}
             </span>
           </li>
         {/each}
       </ul>
-      <p class="muted small-print">Generating a song usually takes from under a minute to a few minutes, depending on its length and the server. You can leave this page; jobs keep running.</p>
+      <p class="help">Generating a song usually takes from under a minute to a few minutes. You can leave this page; jobs keep running.</p>
     {/if}
   </section>
 {/if}
 
-<div class="cols">
-  <form onsubmit={generate}>
-    <h2>Generate from a song</h2>
-    <p class="muted">The worker finds beats, bars and sections, then lays out effects each light can actually show. Anything you edit afterwards is kept when you regenerate.</p>
-    <div class="field">
-      <span class="label">Song</span>
-      <SongPicker selected={gen.audio} onpick={pickSong} />
-      {#if gen.audio}<p class="chosen">Chosen: <strong>{gen.audio}</strong></p>{/if}
-    </div>
-    <label>Sequence name <input required bind:value={gen.sequence} oninput={() => (nameTouched = true)} title="Letters, numbers, spaces, - and _" placeholder="Carol of the Bells" /></label>
-    {#if exists}<p class="muted small-print">“{gen.sequence.trim()}” already exists. Generating again replaces its generated effects and keeps everything you edited by hand.</p>{/if}
-    {#if suggestion}
-      <p class="suggest" aria-live="polite">
-        Suggested scene for “{suggestion.song}”: <strong>{suggestion.scene}</strong>
-        {#if !(colourMode === 'scene' && sceneKey === suggestion.key)}<button type="button" class="small" onclick={useSuggestion}>Use it</button>{/if}
-      </p>
-    {/if}
-    <fieldset class="colours">
-      <legend>Colours</legend>
-      <label class="check"><input type="radio" bind:group={colourMode} value="auto" /> Automatic (warm or cool, from the song's key)</label>
-      <label class="check"><input type="radio" bind:group={colourMode} value="scene" /> A theme scene</label>
-      {#if colourMode === 'scene'}<a class="manage" href="/scenes">Create or edit scenes</a>{/if}
-    </fieldset>
-    {#if colourMode === 'scene'}
-      <div class="scenes">
-        <ScenePicker bind:themes selected={sceneKey} onselect={(sc: Scene) => (sceneKey = sc.key)} />
+<section class="section" aria-labelledby="all-h">
+  <div class="section-head">
+    <h2 id="all-h">Your sequences</h2>
+    {#if sequences.length}<span class="footnote muted">{sequences.length}</span>{/if}
+  </div>
+  {#if sequences.length}
+    <ul class="list">
+      {#each sequences as s}
+        <li>
+          {#if renaming === s}
+            <form class="rename" onsubmit={rename}>
+              <input class="input" bind:value={newName} aria-label="New name for {s}" required pattern="[A-Za-z0-9 _.\-]+" title="Letters, numbers, spaces, - and _" onkeydown={(e) => { if (e.key === 'Escape') renaming = null; }} />
+              <button class="btn btn-sm btn-prominent">Save</button>
+              <button type="button" class="btn btn-sm" onclick={() => (renaming = null)}>Cancel</button>
+            </form>
+          {:else}
+            <Icon name="film-strip" />
+            <a class="row-link" href="/sequences/{encodeURIComponent(s)}" aria-label="Edit {s}"><span class="t"><b>{s}</b></span></a>
+            <span class="trail">
+              <button class="btn btn-sm" onclick={() => play(s)} aria-label="Play {s}"><Icon name="play" />Play</button>
+              <details class="more" ontoggle={onMenuToggle}>
+                <summary class="icon-btn" aria-label="More actions for {s}"><Icon name="dots-three" /></summary>
+                <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+                <div class="menu glass" onclick={closeMenu}>
+                  <a class="menu-item" href="/sequences/{encodeURIComponent(s)}"><Icon name="pencil-simple" />Edit</a>
+                  <button class="menu-item" onclick={() => startRename(s)}><Icon name="pencil-simple" />Rename</button>
+                  <button class="menu-item" onclick={() => duplicate(s)}><Icon name="copy" />Duplicate</button>
+                  <button class="menu-item btn-destructive" onclick={() => remove(s)}><Icon name="trash" />Delete</button>
+                </div>
+              </details>
+            </span>
+          {/if}
+        </li>
+      {/each}
+    </ul>
+  {:else}
+    <div class="card stack">
+      <p class="empty">No sequences yet. Generate one from a song, start one by hand, or import one from xLights.</p>
+      <div class="actions">
+        <button class="btn btn-prominent" onclick={(e) => openNew('song', e)}><Icon name="magic-wand" />Generate from a song</button>
+        <button class="btn" onclick={(e) => openNew('blank', e)}>Start from scratch</button>
+        <button class="btn" onclick={(e) => openNew('import', e)}>Import from xLights</button>
       </div>
-      {#if chosen}
-        <div class="chosen-scene">
-          <p><strong>{chosen.scene.name}</strong>: {chosen.scene.description}</p>
-          <p class="muted">{chosen.scene.choreography}</p>
-          <label class="check"><input type="checkbox" bind:checked={fullScene} /> Use the scene's effects, brightness and motion ({motionLabel(chosen.scene.motion).toLowerCase()}), not just its colours</label>
-          <p class="muted small-print">{fullScene
-            ? 'Full scene: its own effects per song section, brightness per light role, and role colours if you have mapped roles. Scenes never flash.'
-            : "Palette only: the scene's exact colours, with the usual automatic effects."}</p>
-        </div>
-      {:else}
-        <p class="muted">Choose a scene above.</p>
-      {/if}
-    {/if}
-    <label class="check"><input type="checkbox" bind:checked={gen.strobe_allowed} /> Allow flashing effects (capped at 4 Hz{colourMode === 'scene' && fullScene ? '; full scenes never flash' : ''})</label>
-    <button class="primary" disabled={!gen.audio || (colourMode === 'scene' && !chosen)}>{busy ? 'Add to queue' : 'Generate sequence'}</button>
-    {#if queueMsg}<p aria-live="polite">{queueMsg}</p>{/if}
-  </form>
+    </div>
+  {/if}
+</section>
 
-  <div class="side">
-    <form class="blank" onsubmit={createBlank}>
-      <h2>Start from scratch</h2>
-      <p class="muted">An empty sequence with one layer, to build by hand in the editor.</p>
-      <label>Name <input bind:value={blank.name} required pattern="[A-Za-z0-9 _.\-]+" title="Letters, numbers, spaces, - and _" placeholder="Porch welcome" /></label>
-      <label>Length (seconds) <input type="number" min="1" max="3600" bind:value={blank.seconds} required /></label>
-      <button disabled={!blank.name.trim() || sequences.includes(blank.name.trim())}>Create and open</button>
-      {#if sequences.includes(blank.name.trim())}<p class="muted small-print">That name is taken.</p>{/if}
-      {#if blankMsg}<p aria-live="polite">{blankMsg}</p>{/if}
+<Panel id="new-sequence" title="New sequence" wide>
+  <div class="segmented" role="tablist" aria-label="How to make it">
+    <button role="tab" aria-selected={makeMode === 'song'} onclick={() => (makeMode = 'song')}>From a song</button>
+    <button role="tab" aria-selected={makeMode === 'blank'} onclick={() => (makeMode = 'blank')}>Blank</button>
+    <button role="tab" aria-selected={makeMode === 'import'} onclick={() => (makeMode = 'import')}>Import</button>
+  </div>
+
+  {#if makeMode === 'song'}
+    <form class="stack" onsubmit={generate}>
+      <p class="help">Marquee finds beats, bars and sections, then lays out effects each light can actually show. Anything you edit afterwards is kept when you regenerate.</p>
+      <div class="label">
+        <span>Song</span>
+        <SongPicker selected={gen.audio} onpick={pickSong} />
+        {#if gen.audio}<p class="subhead chosen">Chosen: <strong>{gen.audio}</strong></p>{/if}
+      </div>
+      <label class="label"><span>Sequence name</span><input class="input" required bind:value={gen.sequence} oninput={() => (nameTouched = true)} title="Letters, numbers, spaces, - and _" placeholder="Carol of the Bells" /></label>
+      {#if exists}<p class="help">“{gen.sequence.trim()}” already exists. Generating again replaces its generated effects and keeps everything you edited by hand.</p>{/if}
+      {#if suggestion}
+        <p class="suggest subhead" aria-live="polite">
+          <span>Suggested scene for “{suggestion.song}”: <strong>{suggestion.scene}</strong></span>
+          {#if !(colourMode === 'scene' && sceneKey === suggestion.key)}<button type="button" class="btn btn-sm" onclick={useSuggestion}>Use it</button>{/if}
+        </p>
+      {/if}
+      <fieldset class="stack-sm">
+        <legend class="subhead muted">Colours</legend>
+        <div class="segmented" role="radiogroup" aria-label="Colours">
+          <button type="button" role="radio" aria-checked={colourMode === 'auto'} onclick={() => (colourMode = 'auto')}>Automatic</button>
+          <button type="button" role="radio" aria-checked={colourMode === 'scene'} onclick={() => (colourMode = 'scene')}>A theme scene</button>
+        </div>
+        <p class="help">{colourMode === 'auto' ? "Warm or cool, from the song's key." : ''}{#if colourMode === 'scene'}<a href="/scenes">Create or edit scenes</a>{/if}</p>
+      </fieldset>
+      {#if colourMode === 'scene'}
+        <div class="scenes">
+          <ScenePicker bind:themes selected={sceneKey} onselect={(sc: Scene) => (sceneKey = sc.key)} />
+        </div>
+        {#if chosen}
+          <div class="stack-sm">
+            <p class="subhead"><strong>{chosen.scene.name}</strong>: {chosen.scene.description}</p>
+            <p class="help">{chosen.scene.choreography}</p>
+            <label class="check-row"><span>Use the scene's effects, brightness and motion ({motionLabel(chosen.scene.motion).toLowerCase()}), not just its colours</span><span class="switch"><input type="checkbox" bind:checked={fullScene} /><span></span></span></label>
+            <p class="help">{fullScene
+              ? 'Full scene: its own effects per song section, brightness per light role, and role colours if you have mapped roles. Scenes never flash.'
+              : "Palette only: the scene's exact colours, with the usual automatic effects."}</p>
+          </div>
+        {:else}
+          <p class="help">Choose a scene above.</p>
+        {/if}
+      {/if}
+      <label class="check-row"><span>Allow flashing effects (capped at 4 Hz{colourMode === 'scene' && fullScene ? '; full scenes never flash' : ''})</span><span class="switch"><input type="checkbox" bind:checked={gen.strobe_allowed} /><span></span></span></label>
+      <button class="btn btn-prominent btn-wide" disabled={!gen.audio || (colourMode === 'scene' && !chosen)}><Icon name="magic-wand" />{busy ? 'Add to queue' : 'Generate sequence'}</button>
+      {#if queueMsg}<p class="subhead" aria-live="polite">{queueMsg}</p>{/if}
     </form>
-    <div>
-    <h2>Import from xLights</h2>
-    <p class="muted">Effects, palettes, layers and timing tracks come across. Anything Marquee can't represent is listed after import.</p>
-    <input type="file" accept=".xsq" onchange={importXsq} aria-label="Choose an .xsq file" />
-  </div>
-  </div>
-</div>
+  {:else if makeMode === 'blank'}
+    <form class="stack" onsubmit={createBlank}>
+      <p class="help">An empty sequence with one layer, to build by hand in the editor.</p>
+      <label class="label"><span>Name</span><input class="input" bind:value={blank.name} required pattern="[A-Za-z0-9 _.\-]+" title="Letters, numbers, spaces, - and _" placeholder="Porch welcome" /></label>
+      <label class="label"><span>Length (seconds)</span><input class="input" type="number" min="1" max="3600" bind:value={blank.seconds} required /></label>
+      {#if sequences.includes(blank.name.trim())}<p class="help">That name is taken.</p>{/if}
+      <button class="btn btn-prominent btn-wide" disabled={!blank.name.trim() || sequences.includes(blank.name.trim())}>Create and open</button>
+      {#if blankMsg}<p class="subhead" aria-live="polite">{blankMsg}</p>{/if}
+    </form>
+  {:else}
+    <div class="stack">
+      <p class="help">Effects, palettes, layers and timing tracks come across. Anything Marquee can't represent is listed after import.</p>
+      <label class="btn btn-prominent btn-wide file"><Icon name="upload-simple" />Choose an .xsq file<input type="file" accept=".xsq" onchange={importXsq} /></label>
+    </div>
+  {/if}
+</Panel>
 
 <style>
-  .list { list-style: none; padding: 0; margin: 0 0 1rem; display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); column-gap: 2rem; }
-  .list li { display: flex; justify-content: space-between; align-items: center; gap: .5rem; padding: .35rem 0; border-bottom: 1px solid var(--line); }
-  .list li > a { color: var(--ink); overflow-wrap: anywhere; }
-  .row-actions { display: flex; gap: .4rem; flex-shrink: 0; align-items: center; }
-  .rename { display: flex; gap: .4rem; flex: 1; }
+  .rename { display: flex; gap: 8px; flex: 1; align-items: center; }
   .rename input { flex: 1; min-width: 0; }
+  .job-state { display: flex !important; flex-wrap: wrap; align-items: center; gap: 0 4px; white-space: normal !important; }
+  .job-state .status { font-size: .9375rem; }
   .more { position: relative; }
-  .more summary { list-style: none; cursor: pointer; padding: .2rem .55rem; min-height: 30px; }
+  .more summary { list-style: none; }
   .more summary::-webkit-details-marker { display: none; }
-  .menu { position: absolute; right: 0; top: calc(100% + 4px); z-index: 5; background: var(--raised); border: 1px solid var(--line); border-radius: var(--r-sm); padding: .4rem; display: grid; gap: .3rem; min-width: 8rem; }
-  .danger { color: var(--danger); border-color: var(--danger); }
-  .side { display: grid; gap: 2rem; align-content: start; }
-  .blank { display: grid; gap: .6rem; }
-  .manage { font-size: .9rem; }
-  .btn { display: inline-flex; align-items: center; border: 1px solid var(--line); border-radius: var(--r-sm); color: var(--ink); text-decoration: none; background: var(--panel); }
-  .queue { background: var(--panel); border-radius: var(--r-lg); padding: 1rem; margin: 1rem 0; }
-  .queue h2 { margin-top: 0; }
-  .worker-down { border-left: 3px solid var(--danger); padding: .5rem .75rem; margin-bottom: .75rem; background: var(--sky); }
-  .jobs { list-style: none; padding: 0; margin: 0; display: grid; gap: .4rem; }
-  .job { display: grid; grid-template-columns: 7rem 1fr auto; gap: .75rem; align-items: center; padding: .4rem 0; border-bottom: 1px solid var(--line); }
-  .state { font-size: .8rem; font-weight: 700; padding: .15rem .5rem; border-radius: 999px; border: 1px solid var(--line); text-align: center; }
-  .job.running .state { border-color: var(--bulb); color: var(--bulb); }
-  .job.done .state { border-color: var(--live); color: var(--live); }
-  .job.error .state { border-color: var(--danger); color: var(--danger); }
-  .err { color: var(--danger); }
-  @media (max-width: 560px) { .job { grid-template-columns: 1fr; gap: .25rem; } .state { justify-self: start; } }
-  .cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 2rem; margin-top: 2rem; }
-  form { display: grid; gap: .75rem; align-content: start; }
-  label, .field { display: grid; gap: .3rem; }
-  .label { color: var(--ink); }
-  .chosen { margin: 0; color: var(--muted); overflow-wrap: anywhere; }
-  .check { display: flex; gap: .5rem; align-items: center; }
-  .colours { border: 1px solid var(--line); border-radius: var(--r-sm); padding: .5rem .75rem; display: grid; gap: .3rem; }
-  .colours legend { padding: 0 .3rem; }
-  .scenes { background: var(--sky); border-radius: var(--r-lg); padding: .75rem; max-height: 520px; overflow: auto; }
-  .chosen-scene p { margin: 0 0 .3rem; }
-  .small-print { font-size: .85rem; }
-  .suggest { margin: 0; display: flex; gap: .5rem; align-items: center; flex-wrap: wrap; }
-  .small { min-height: 30px; padding: .2rem .55rem; font-size: .8rem; }
+  .menu { position: absolute; right: 0; top: calc(100% + 6px); z-index: 25; border-radius: 18px; padding: 6px; display: grid; min-width: 11rem; }
+  .menu-item { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 0 12px; border: 0; border-radius: 12px; background: transparent; color: var(--ink); text-decoration: none; font-weight: 500; cursor: pointer; text-align: left; }
+  .menu-item:hover { background: var(--glass-press); }
+  .menu-item.btn-destructive { color: var(--stop-ink); }
+  .chosen { color: var(--ink-2); overflow-wrap: anywhere; }
+  .suggest { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .scenes { max-height: 440px; overflow: auto; }
+  .check-row span:first-child { font-size: .9375rem; }
+  .file { position: relative; overflow: hidden; }
+  .file input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
 </style>

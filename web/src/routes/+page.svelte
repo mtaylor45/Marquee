@@ -4,6 +4,10 @@
   import { live } from '#lib/live.svelte';
   import { nextStep, setupSteps, type Step } from '#lib/setup';
   import ShowClock from '#lib/ShowClock.svelte';
+  import YardStrip from '#lib/YardStrip.svelte';
+  import Icon from '#lib/Icon.svelte';
+  import Panel from '#lib/Panel.svelte';
+  import { ui, useActions } from '#lib/ui.svelte';
 
   let sequences = $state<string[]>([]);
   let playlists = $state<any[]>([]);
@@ -13,6 +17,7 @@
   let player = $state('');
   let players = $state<any>({ configured: false, players: [] });
   let steps = $state<Step[]>([]);
+  let lights = $state<any[]>([]);
   let hideOptional = $state(false);
   const next = $derived(nextStep(steps));
   const required = $derived(steps.filter((s) => !s.optional));
@@ -32,6 +37,7 @@
       api('/api/settings').catch(none(null)),
     ]);
     player = players.default ?? '';
+    lights = devices.filter((d: any) => d.config?.kind !== 'audio');
     steps = setupSteps({ devices, sequences, schedules, playlists, settings, music: players });
   });
 
@@ -84,8 +90,10 @@
       t.remove();
     }
     shared = ok ? 'copied' : 'manual';
-    if (ok) setTimeout(() => (shared = ''), 2500);
+    if (ok) ui.say('Guest link copied. Anyone with it can see what’s playing and the show times.', { tone: 'ok', ms: 5000 });
+    else ui.open('guest-link');
   }
+  useActions(() => toolbar);
 
   async function play(name: string) {
     error = '';
@@ -99,62 +107,72 @@
   }
 </script>
 
-<ShowClock />
+{#snippet toolbar()}
+  <button class="icon-btn" onclick={shareGuest} aria-label="Share guest link"><Icon name="share-network" /></button>
+{/snippet}
 
-<section class="transport" aria-live="polite">
+<div class="page-head"><h1 class="large-title">Show</h1></div>
+
+<YardStrip devices={lights} />
+
+<section class="card now" aria-live="polite" aria-labelledby="now-h">
   {#if live.state === 'playing'}
-    <h1>{live.sequence}</h1>
-    {#if fromPlaylist}
-      <p class="from">Playlist “{fromPlaylist.playlist_name}” · song {fromPlaylist.position} of {fromPlaylist.total}{fromPlaylist.by_hand ? '' : ' · scheduled'}</p>
-    {/if}
-    <p class="muted">{live.mode === 'show' ? `With music on ${playerName(live.player)}` : 'Lights only'}{live.paused ? ', paused by the speaker' : ''}</p>
-    <input type="range" min="0" max={live.duration} value={live.position} onchange={seek} aria-label="Position" />
-    <p class="time">{fmtTime(live.position)} of {fmtTime(live.duration)}</p>
-    <div class="buttons">
-      <button class="stop" onclick={stop}>Stop show</button>
-      {#if fromPlaylist}<button onclick={skip}>Next song</button>{/if}
+    <div class="stack-sm">
+      <p class="status status-live"><Icon name={live.paused ? 'pause' : 'play'} />{live.paused ? 'Paused by the speaker' : 'Playing'}</p>
+      <h2 class="title-1" id="now-h">{live.sequence}</h2>
+      {#if fromPlaylist}
+        <p class="subhead muted">Playlist “{fromPlaylist.playlist_name}” · song {fromPlaylist.position} of {fromPlaylist.total}{fromPlaylist.by_hand ? '' : ' · scheduled'}</p>
+      {/if}
+      <p class="subhead muted">{live.mode === 'show' ? `With music on ${playerName(live.player)}` : 'Lights only'}</p>
+    </div>
+    <div class="progress">
+      <input class="slider" type="range" min="0" max={live.duration} value={live.position} onchange={seek} aria-label="Position in the song" style="--v:{live.duration ? (live.position / live.duration) * 100 : 0}%" />
+      <p class="footnote muted num times"><span>{fmtTime(live.position)}</span><span>{fmtTime(live.duration)}</span></p>
+    </div>
+    <div class="actions">
+      {#if fromPlaylist}<button class="btn" onclick={skip}><Icon name="skip-forward" />Next song</button>{/if}
+      <button class="btn" onclick={stop}><Icon name="stop" />Stop show</button>
     </div>
   {:else}
-    <h1>Nothing is playing</h1>
-    <p class="muted">Pick a playlist or a sequence to start the show now, or let the schedule start it.</p>
+    <h2 class="title-2" id="now-h">Nothing is playing</h2>
+    <p class="subhead muted">Pick a playlist or a sequence below to start the show now, or let the schedule start it.</p>
   {/if}
-  <div class="share">
-    <button onclick={shareGuest}>{shared === 'copied' ? 'Link copied' : 'Share guest link'}</button>
-    <span class="muted">A view-only page for neighbours and guests: what's playing and show times.</span>
-    {#if shared === 'manual'}
-      <input readonly value={guestUrl()} aria-label="Guest link" onfocus={(e) => (e.target as HTMLInputElement).select()} />
-    {/if}
-  </div>
 </section>
 
 {#if error}<p role="alert" class="err">{error}</p>{/if}
+{#if music?.configured && music.status?.error}
+  <p class="status status-error" role="status"><Icon name="warning-circle" />Music Assistant: {music.status.error}</p>
+{/if}
+
+<ShowClock />
 
 {#if showSetup && next}
-  <section class="setup" aria-labelledby="setup-h">
-    <div class="setup-head">
-      <h2 id="setup-h">{next.optional ? 'Your show is ready. A few extras:' : 'Set up your show'}</h2>
-      <span class="muted">{required.filter((s) => s.done).length} of {required.length} steps done</span>
+  <section class="section" aria-labelledby="setup-h">
+    <div class="section-head">
+      <h2 id="setup-h">{next.optional ? 'Your show is ready. A few extras' : 'Set up your show'}</h2>
+      <span class="footnote muted">{required.filter((s) => s.done).length} of {required.length} steps done</span>
     </div>
-    <ol class="steps">
+    <ol class="list">
       {#each steps as st}
-        <li class:done={st.done} class:current={st.id === next.id}>
-          <span class="mark" aria-hidden="true">{st.done ? '✓' : ''}</span>
-          <span class="txt">
-            <strong>{st.title}</strong>{#if st.optional}<span class="muted"> (optional)</span>{/if}{#if st.done}<span class="sr-only"> (done)</span>{/if}
-            {#if st.id === next.id}<span class="detail muted">{st.detail}</span>{/if}
-          </span>
-          {#if st.id === next.id}<a class="cta" href={st.href}>{st.action}</a>{:else if !st.done}<a class="later" href={st.href}>{st.action}</a>{/if}
+        <li>
+          <span class="step-mark" class:done={st.done} aria-hidden="true">{#if st.done}<Icon name="check-circle" />{:else}<Icon name="circle" />{/if}</span>
+          <span class="row-link"><span class="t">
+            <b class:muted={st.done}>{st.title}{st.optional ? ' (optional)' : ''}<span class="sr-only">{st.done ? ' (done)' : ''}</span></b>
+            {#if st.id === next.id}<span>{st.detail}</span>{/if}
+          </span></span>
+          {#if st.id === next.id}<a class="btn btn-prominent btn-sm" href={st.href}>{st.action}</a>
+          {:else if !st.done}<a class="btn btn-plain btn-sm" href={st.href}>{st.action}</a>{/if}
         </li>
       {/each}
     </ol>
-    {#if next.optional}<button class="small" onclick={hideSetup}>Hide these</button>{/if}
+    {#if next.optional}<div><button class="btn btn-sm" onclick={hideSetup}>Hide these</button></div>{/if}
   </section>
 {/if}
 
-<section>
-  <h2>Play now</h2>
+<section class="section" aria-labelledby="play-h">
+  <h2 id="play-h">Play now</h2>
   {#if players.configured}
-    <label class="player">Play music on
+    <label class="label speaker"><span>Play music on</span>
       <select bind:value={player}>
         <option value="">No music (lights only)</option>
         {#each players.players as p}
@@ -163,77 +181,53 @@
       </select>
     </label>
     {#if player && players.players.find((p: any) => p.player_id === player)?.latency_ms == null}
-      <p class="muted">Measure this speaker's delay on the Calibrate page so the lights land on the beat.</p>
+      <p class="help">Measure this speaker's delay on the <a href="/calibrate">Calibrate</a> page so the lights land on the beat.</p>
     {/if}
   {:else}
-    <p class="muted">Lights only. To play music with the lights, connect Music Assistant in <a href="/settings">Settings</a>.</p>
+    <p class="help">Lights only. To play music with the lights, connect Music Assistant in <a href="/settings">Settings</a>.</p>
   {/if}
+
   {#if playlists.length}
-    <h3>Playlists</h3>
+    <h3 class="headline">Playlists</h3>
     <ul class="list">
       {#each playlists as pl}
         <li>
-          <span class="pl">
-            <span class="name">{pl.name}</span>
-            <span class="meta muted">{songCount(pl)} {songCount(pl) === 1 ? 'song' : 'songs'}{pl.shuffle ? ' · shuffle' : ''}{pl.repeat ? ' · repeats' : ''}</span>
-          </span>
-          <button class="primary" onclick={() => playPlaylist(pl.id)} disabled={songCount(pl) === 0} aria-label="Play playlist {pl.name}">Play</button>
+          <Icon name="music-notes" />
+          <span class="row-link"><span class="t"><b>{pl.name}</b><span>{songCount(pl)} {songCount(pl) === 1 ? 'song' : 'songs'}{pl.shuffle ? ' · shuffle' : ''}{pl.repeat ? ' · repeats' : ''}</span></span></span>
+          <button class="btn btn-sm" onclick={() => playPlaylist(pl.id)} disabled={songCount(pl) === 0} aria-label="Play playlist {pl.name}"><Icon name="play" />Play</button>
         </li>
       {/each}
     </ul>
-    <h3>Sequences</h3>
   {/if}
+
+  <h3 class="headline">Sequences</h3>
   {#if sequences.length === 0}
-    <p class="muted">No sequences yet. <a href="/sequences">Generate one from a song</a>, import an xLights .xsq, or run <code>marquee demo</code>.</p>
+    <p class="empty">No sequences yet. <a href="/sequences">Generate one from a song</a> or import an xLights .xsq file.</p>
+  {:else}
+    <ul class="list">
+      {#each sequences as s}
+        <li>
+          <Icon name="film-strip" />
+          <a class="row-link" href="/sequences/{encodeURIComponent(s)}"><span class="t"><b>{s}</b></span></a>
+          <button class="btn btn-sm" onclick={() => play(s)} aria-label="Play {s}"><Icon name="play" />Play</button>
+        </li>
+      {/each}
+    </ul>
   {/if}
-  <ul class="list">
-    {#each sequences as s}
-      <li>
-        <a href="/sequences/{encodeURIComponent(s)}">{s}</a>
-        <button class="primary" onclick={() => play(s)} aria-label="Play {s}">Play</button>
-      </li>
-    {/each}
-  </ul>
 </section>
 
-{#if music?.configured && music.status?.error}
-  <p class="err">Music Assistant: {music.status.error}</p>
-{/if}
+<Panel id="guest-link" title="Guest link">
+  <p class="help">A view-only page for neighbours and guests: what's playing and the show times. Copy this link and share it.</p>
+  <input class="input" readonly value={guestUrl()} aria-label="Guest link" onfocus={(e) => (e.target as HTMLInputElement).select()} />
+</Panel>
 
 <style>
-  section { margin-bottom: 2rem; }
-  .transport { background: var(--panel); border-radius: var(--r-lg); padding: 1.25rem; }
-  .transport input { width: 100%; accent-color: var(--bulb); }
-  .time { font-variant-numeric: tabular-nums; }
-  .list { list-style: none; padding: 0; margin: 0; }
-  .list li { display: flex; justify-content: space-between; align-items: center; padding: .5rem 0; border-bottom: 1px solid var(--line); }
-  .list a { color: var(--ink); font-size: 1.1rem; }
-  .list li { gap: 1rem; }
-  .pl { display: grid; min-width: 0; }
-  .pl .name { font-size: 1.1rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .pl .meta { font-size: .85rem; }
-  h3 { margin: 1.25rem 0 .25rem; font-size: .85rem; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
-  .from { margin: -.25rem 0 .25rem; color: var(--bulb); }
-  .buttons { display: flex; gap: .6rem; flex-wrap: wrap; }
-  .share { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem .8rem; margin-top: 1rem; padding-top: .9rem; border-top: 1px solid var(--line); font-size: .85rem; }
-  .share input { flex-basis: 100%; }
-  .share button { min-height: 36px; padding: .3rem .8rem; font-size: .9rem; }
-  .player { display: grid; gap: .3rem; margin-bottom: 1rem; color: var(--muted); max-width: 420px; }
-  .setup { background: var(--panel); border-radius: var(--r-lg); padding: 1.25rem; border-left: 4px solid var(--bulb); }
-  .setup-head { display: flex; justify-content: space-between; align-items: baseline; gap: 1rem; flex-wrap: wrap; }
-  .setup h2 { margin: 0 0 .5rem; }
-  .steps { list-style: none; padding: 0; margin: 0 0 .5rem; display: grid; gap: .4rem; }
-  .steps li { display: grid; grid-template-columns: 1.6rem 1fr auto; gap: .6rem; align-items: center; padding: .35rem 0; }
-  .mark { width: 1.4rem; height: 1.4rem; border-radius: 50%; border: 2px solid var(--line); display: grid; place-items: center; font-size: .8rem; font-weight: 700; }
-  .done .mark { background: var(--live); border-color: var(--live); color: #062019; }
-  .current .mark { border-color: var(--bulb); }
-  .done strong { color: var(--muted); font-weight: 400; }
-  .txt { display: grid; }
-  .detail { font-size: .9rem; }
-  .cta { background: var(--bulb); color: #241a00; font-weight: 700; padding: .5rem .9rem; border-radius: var(--r-sm); text-decoration: none; white-space: nowrap; }
-  .later { color: var(--muted); font-size: .85rem; white-space: nowrap; }
-  .small { min-height: 30px; padding: .2rem .55rem; font-size: .8rem; }
+  .now { display: grid; gap: 16px; }
+  .progress { display: grid; gap: 2px; }
+  .times { display: flex; justify-content: space-between; max-width: none; }
+  .speaker { max-width: 420px; }
+  .step-mark { color: var(--ink-3); display: grid; }
+  .step-mark.done { color: var(--live); }
   .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
-  @media (max-width: 560px) { .steps li { grid-template-columns: 1.6rem 1fr; } .cta, .later { grid-column: 2; justify-self: start; } }
-  .err { color: var(--danger); }
+  h3.headline { margin-top: 4px; }
 </style>

@@ -1041,10 +1041,14 @@ async fn seek(State(s): State<AppState>, Json(r): Json<SeekReq>) -> R<Json<Value
     Ok(Json(json!({"ok": true})))
 }
 
+/// Stop everything (the red Stop button): black out and hold the schedule,
+/// so a scheduled show doesn't start the next song straight away.
+/// `POST /api/schedule/resume` turns it back on.
 async fn blackout(State(s): State<AppState>) -> Json<Value> {
+    s.scheduler.stopped_all();
     s.show.stop().await;
     s.engine.send(Cmd::Blackout);
-    Json(json!({"blackout": true}))
+    Json(json!({"blackout": true, "schedule_held": s.scheduler.holding()}))
 }
 
 #[derive(Deserialize)]

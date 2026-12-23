@@ -4,6 +4,7 @@
   import { onMount } from 'svelte';
   import { api } from './api';
   import { formatSize, searchUrl, splitPath, type Song } from './songs';
+  import Icon from './Icon.svelte';
 
   let { selected = '', onpick }: { selected?: string; onpick: (s: Song) => void } = $props();
 
@@ -42,8 +43,8 @@
 
 <div class="picker">
   <div class="bar">
-    <input type="search" bind:value={q} oninput={onInput} placeholder="Search songs, artists, albums…" aria-label="Search the music library" />
-    <button type="button" onclick={() => load(true)} disabled={loading} title="Look for newly added files">Rescan</button>
+    <input class="input" type="search" bind:value={q} oninput={onInput} placeholder="Search songs, artists, albums…" aria-label="Search the music library" />
+    <button class="btn" type="button" onclick={() => load(true)} disabled={loading} title="Look for newly added files"><Icon name="arrows-clockwise" />Rescan</button>
   </div>
 
   {#if error}
@@ -54,13 +55,14 @@
     <p class="muted count" aria-live="polite">
       {loading ? 'Searching…' : q.trim() ? `${total} match${total === 1 ? '' : 'es'}${total > songs.length ? `, showing ${songs.length}` : ''}` : `${librarySize} songs in the library`}
     </p>
-    <ul class="results">
+    <ul class="list results">
       {#each songs as s (s.path)}
         {@const p = splitPath(s.path)}
         <li>
-          <button type="button" class="song" class:sel={s.path === selected} aria-pressed={s.path === selected} onclick={() => onpick(s)}>
-            <span class="file">{p.file}</span>
-            <span class="meta">{p.folder || 'Top of the library'} · {formatSize(s.size)}</span>
+          <button type="button" class="row-link song" aria-pressed={s.path === selected} onclick={() => onpick(s)}>
+            <Icon name="music-notes" />
+            <span class="t"><b>{p.file}</b><span>{p.folder || 'Top of the library'} · {formatSize(s.size)}</span></span>
+            {#if s.path === selected}<span class="status status-live"><Icon name="check-circle" />Chosen</span>{/if}
           </button>
         </li>
       {/each}
@@ -69,14 +71,11 @@
 </div>
 
 <style>
-  .picker { display: grid; gap: .5rem; }
-  .bar { display: flex; gap: .5rem; }
+  .picker { display: grid; gap: 8px; }
+  .bar { display: flex; gap: 8px; }
   .bar input { flex: 1; min-width: 0; }
-  .count { margin: 0; font-size: .85rem; }
-  .results { list-style: none; margin: 0; padding: 0; max-height: 320px; overflow-y: auto; display: grid; gap: .25rem; }
-  .song { width: 100%; display: grid; gap: .1rem; text-align: left; padding: .5rem .7rem; min-height: 44px; }
-  .song.sel { border-color: var(--bulb); background: color-mix(in srgb, var(--bulb) 12%, var(--raised)); }
-  .file { font-weight: 700; overflow-wrap: anywhere; }
-  .meta { color: var(--muted); font-size: .8rem; overflow-wrap: anywhere; }
-  .err { color: var(--danger); }
+  .count { font-size: .8125rem; }
+  .results { max-height: 320px; overflow-y: auto; }
+  .song .t b { white-space: normal; overflow-wrap: anywhere; }
+  .song[aria-pressed='true'] b { color: var(--tint-ink); }
 </style>

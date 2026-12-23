@@ -11,7 +11,7 @@ Every number is a **starting estimate** that calibration overwrites.
 | `ddp` | UDP 4048 | T0 | 40 Hz | 5 ms | 1440 B/packet, PUSH on last; colour order from `pixels.order` |
 | `wled` | UDP 21324 | T0 | 40 Hz | 5 ms | DRGB ≤ 490 LEDs, DNRGB chunks above; 2 s timeout back to WLED effects. Audio sync v2 packet builder in `proto::wled` |
 | `sacn` | UDP 5568 | T0 | 40 Hz | 5 ms | `config.universe`, 170 px/universe; unicast or `address: multicast` |
-| `hue-entertainment` | DTLS 1.2 PSK, UDP 2100 | T1 | 25 Hz | 40 ms | One device = one entertainment area, cell = channel (≤ 20). Pair via Devices page |
+| `hue-entertainment` | DTLS 1.2 PSK, UDP 2100 | T1 | 25 Hz | 40 ms | One device = one entertainment area, cell = channel (≤ 20). Pair via the Lights tab |
 | `govee` mode `razer` | UDP 4003 | T1 | 25 Hz | 40 ms | DreamView per-segment stream; **model-dependent**, test before relying on it |
 | `govee` mode `ptreal` | UDP 4003 | T2 | 6 Hz | 60 ms | Segment bitmask BLE frames; ≥ 150 ms spacing, ≤ 12 frames/packet |
 | `govee` (default `colorwc`) | UDP 4003 | T2 | 10 Hz | 40 ms | Whole light |
@@ -29,4 +29,4 @@ scheduler enforces both the per-device and the shared bucket.
 Whether a Govee strip supports `razer` (T1) or only `ptreal` (T2) depends on
 the model and its firmware. After adding it, the wizard (or **Devices → Test**)
 sends red, green and blue thirds in the chosen mode. If you don't see three
-sections, switch the device's mode on the Devices page.
+sections, switch the device's mode in its details panel on the Lights tab.

@@ -3,6 +3,7 @@
   // camera at one light, fire black→white steps and time the luminance edge.
   import { onDestroy, onMount } from 'svelte';
   import { api } from '#lib/api';
+  import Icon from '#lib/Icon.svelte';
   import { detectEdge } from '#lib/clock';
   import { autoThreshold, clickDelays, detectClicks } from '#lib/clicks';
   import { live } from '#lib/live.svelte';
@@ -153,78 +154,87 @@
   }
 </script>
 
-<h1>Calibrate</h1>
-<h2>Light delay</h2>
-<p class="muted">Measures how long each light takes to visibly change after Marquee sends a command, so every light lands on the beat. Takes about 30 seconds per light.</p>
-
-<div class="setup">
-  <label>Light
-    <select bind:value={device}>{#each devices as d}<option value={d.id}>{d.name}</option>{/each}</select>
-  </label>
-  <p class="muted">Clock sync: {live.offset ? `±${live.offset.error.toFixed(1)} ms` : 'syncing…'}</p>
+<div class="page-head">
+  <div class="stack-sm">
+    <a class="btn btn-plain back" href="/devices"><Icon name="caret-left" />Lights</a>
+    <h1 class="large-title">Calibrate</h1>
+  </div>
 </div>
 
-<div class="cam">
-  <!-- svelte-ignore a11y_media_has_caption -->
-  <video bind:this={video} playsinline muted></video>
-  <div class="target" aria-hidden="true"></div>
-</div>
-<div class="toolbar">
-  <button onclick={startCamera}>Start camera</button>
-  <button class="primary" onclick={run} disabled={running || !stream || !device}>{running ? 'Measuring…' : 'Measure latency'}</button>
-</div>
-{#if msg}<p aria-live="polite">{msg}</p>{/if}
-{#if samples.length}<p class="muted">Samples: {samples.join(', ')} ms</p>{/if}
-
-<section class="speaker">
-  <h2>Speaker delay</h2>
-  <p class="muted">Speakers play a little after Music Assistant says they do (buffering, Wi-Fi, AirPlay adds about 2 seconds). Marquee plays a click track on the speaker and listens with this phone's microphone. Takes about 25 seconds.</p>
-  {#if players.configured}
-    <div class="toolbar">
-      <label>Speaker
-        <select bind:value={speaker}>{#each players.players as p}<option value={p.player_id}>{p.name ?? p.player_id}{p.latency_ms != null ? ` (now ${Math.round(p.latency_ms)} ms)` : ''}</option>{/each}</select>
+<section class="section" aria-labelledby="light-h">
+  <h2 id="light-h">Light delay</h2>
+  <div class="card stack">
+    <p class="help">Measures how long each light takes to visibly change after Marquee sends a command, so every light lands on the beat. Point the camera at the light; takes about 30 seconds per light.</p>
+    <div class="row setup">
+      <label class="label grow"><span>Light</span>
+        <select bind:value={device}>{#each devices as d}<option value={d.id}>{d.name}</option>{/each}</select>
       </label>
-      <button class="primary" onclick={measureSpeaker} disabled={spkRunning || !speaker}>{spkRunning ? 'Measuring…' : 'Measure speaker delay'}</button>
+      <p class="footnote muted num">Clock sync: {live.offset ? `±${live.offset.error.toFixed(1)} ms` : 'syncing…'}</p>
     </div>
-    {#if spkMsg}<p aria-live="polite">{spkMsg}</p>{/if}
-  {:else}
-    <p>Connect Music Assistant in <a href="/settings">Settings</a> first.</p>
-  {/if}
+    <div class="cam stage">
+      <!-- svelte-ignore a11y_media_has_caption -->
+      <video bind:this={video} playsinline muted></video>
+      {#if !stream}<p class="cam-hint subhead">Start the camera, then frame the light inside the square.</p>{/if}
+      <div class="target" aria-hidden="true"></div>
+    </div>
+    <div class="actions">
+      <button class="btn" onclick={startCamera}><Icon name="camera" />Start camera</button>
+      <button class="btn btn-prominent" onclick={run} disabled={running || !stream || !device}>{running ? 'Measuring…' : 'Measure delay'}</button>
+    </div>
+    {#if msg}<p class="subhead" aria-live="polite">{msg}</p>{/if}
+    {#if samples.length}<p class="footnote muted num">Samples: {samples.join(', ')} ms</p>{/if}
+  </div>
 </section>
 
-<section class="saved" aria-labelledby="saved-h">
+<section class="section" aria-labelledby="spk-h">
+  <h2 id="spk-h">Speaker delay</h2>
+  <div class="card stack">
+    <p class="help">Speakers play a little after Music Assistant says they do (buffering, Wi-Fi; AirPlay adds about 2 seconds). Marquee plays a click track on the speaker and listens with this device's microphone. Takes about 25 seconds.</p>
+    {#if players.configured}
+      <div class="row setup">
+        <label class="label grow"><span>Speaker</span>
+          <select bind:value={speaker}>{#each players.players as p}<option value={p.player_id}>{p.name ?? p.player_id}{p.latency_ms != null ? ` (now ${Math.round(p.latency_ms)} ms)` : ''}</option>{/each}</select>
+        </label>
+        <button class="btn btn-prominent" onclick={measureSpeaker} disabled={spkRunning || !speaker}><Icon name="microphone" />{spkRunning ? 'Measuring…' : 'Measure speaker delay'}</button>
+      </div>
+      {#if spkMsg}<p class="subhead" aria-live="polite">{spkMsg}</p>{/if}
+    {:else}
+      <p class="subhead">Connect Music Assistant in <a href="/settings">Settings</a> first.</p>
+    {/if}
+  </div>
+</section>
+
+<section class="section" aria-labelledby="saved-h">
   <h2 id="saved-h">Saved measurements</h2>
   {#if measured.length || measuredSpeakers.length}
-    <ul>
+    <ul class="list">
       {#each measured as d (d.id)}
         <li>
-          <span><strong>{d.name}</strong> <span class="muted">light, {Math.round(d.timing.transport_latency_ms + d.timing.device_response_ms)} ms, measured {new Date(d.timing.measured_at * 1000).toLocaleDateString()}</span></span>
-          <button class="small" onclick={() => resetDevice(d)} aria-label="Reset {d.name} to the estimate">Reset to estimate</button>
+          <Icon name="lightbulb" />
+          <span class="row-link"><span class="t"><b>{d.name}</b><span class="num">{Math.round(d.timing.transport_latency_ms + d.timing.device_response_ms)} ms · measured {new Date(d.timing.measured_at * 1000).toLocaleDateString()}</span></span></span>
+          <button class="btn btn-sm" onclick={() => resetDevice(d)} aria-label="Reset {d.name} to the estimate">Reset</button>
         </li>
       {/each}
       {#each measuredSpeakers as p (p.player_id)}
         <li>
-          <span><strong>{p.name ?? p.player_id}</strong> <span class="muted">speaker, {Math.round(p.latency_ms)} ms</span></span>
-          <button class="small" onclick={() => resetSpeaker(p)} aria-label="Forget the delay for {p.name ?? p.player_id}">Forget</button>
+          <Icon name="speaker-high" />
+          <span class="row-link"><span class="t"><b>{p.name ?? p.player_id}</b><span class="num">Speaker · {Math.round(p.latency_ms)} ms</span></span></span>
+          <button class="btn btn-sm" onclick={() => resetSpeaker(p)} aria-label="Forget the delay for {p.name ?? p.player_id}">Forget</button>
         </li>
       {/each}
     </ul>
   {:else}
-    <p class="muted">Nothing measured yet. Lights use an estimate for their type until you measure them.</p>
+    <p class="empty">Nothing measured yet. Lights use an estimate for their type until you measure them.</p>
   {/if}
-  {#if savedMsg}<p aria-live="polite">{savedMsg}</p>{/if}
+  {#if savedMsg}<p class="subhead" aria-live="polite">{savedMsg}</p>{/if}
 </section>
 
 <style>
-  .saved { margin-top: 2.5rem; }
-  .saved ul { list-style: none; padding: 0; display: grid; gap: .4rem; }
-  .saved li { display: flex; justify-content: space-between; align-items: center; gap: .6rem; background: var(--panel); border-radius: var(--r-sm); padding: .5rem .8rem; }
-  .speaker { margin-top: 2.5rem; }
-  .speaker label { display: grid; gap: .3rem; }
-  .setup { display: flex; gap: 1.5rem; align-items: end; flex-wrap: wrap; }
-  .setup label { display: grid; gap: .3rem; }
-  .cam { position: relative; max-width: 480px; aspect-ratio: 4 / 3; background: var(--panel); border-radius: var(--r-lg); overflow: hidden; margin: 1rem 0; }
-  video { width: 100%; height: 100%; object-fit: cover; }
-  .target { position: absolute; inset: 37.5%; border: 2px solid var(--bulb); border-radius: 4px; }
-  .toolbar { display: flex; gap: .5rem; flex-wrap: wrap; }
+  .back { justify-self: start; margin-left: -8px; min-height: 36px; }
+  .setup { flex-wrap: wrap; align-items: end; }
+  .grow { flex: 1; min-width: 200px; }
+  .cam { position: relative; max-width: 480px; aspect-ratio: 4 / 3; overflow: hidden; border-radius: var(--radius-inner); }
+  video { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .cam-hint { position: absolute; inset: auto 16px 16px; color: var(--on-stage); text-align: center; }
+  .target { position: absolute; inset: 37.5%; border: 2px solid var(--on-stage); border-radius: 6px; box-shadow: 0 0 0 1px var(--stage); }
 </style>
